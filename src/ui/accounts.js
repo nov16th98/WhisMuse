@@ -71,9 +71,9 @@
         <div class="acc-proxy-row">
           <span class="muted small">Proxy</span>
           <input class="input mono" data-f="proxy" list="acc-proxy-pool" value="${escapeHtml(val)}" placeholder="${escapeHtml(ph)}" spellcheck="false" autocomplete="off"
-            title="Proxy riêng của tài khoản này — đổi thì Chrome (nếu đang rảnh) mở lại với proxy mới">
+            title="Proxy riêng của tài khoản này — đổi thì trình duyệt (nếu đang rảnh) mở lại với proxy mới">
           <button class="btn-ghost btn-sm" data-act="proxy-check">Kiểm tra</button>
-          <span class="small">${chip(tone, text)}${a.proxyNow ? ` <span class="muted">· Chrome đang qua ${escapeHtml(a.proxyNow)}</span>` : ''}</span>
+          <span class="small">${chip(tone, text)}${a.proxyNow ? ` <span class="muted">· đang qua ${escapeHtml(a.proxyNow)}</span>` : ''}</span>
         </div>`;
   }
 
@@ -115,7 +115,7 @@
         ${quotaHtml(a.quota)}
         <select class="select" data-f="threads" title="Số luồng của tài khoản này">${[1, 2, 3, 4, 5].map(n => `<option value="${n}"${n === a.threads ? ' selected' : ''}>${n} luồng</option>`).join('')}</select>
         <div class="acc-acts">
-          ${a.loggedIn ? '<button class="btn-ghost btn-sm" data-act="show">Hiện Chrome</button>' : '<button class="btn btn-sm" data-act="login">Đăng nhập</button>'}
+          ${a.loggedIn ? '<button class="btn-ghost btn-sm" data-act="show">Hiện trình duyệt</button>' : '<button class="btn btn-sm" data-act="login">Đăng nhập</button>'}
           <button class="btn-ghost btn-sm" data-act="quota"${a.loggedIn ? '' : ' disabled'}>Hạn mức</button>
           <button class="btn-ghost btn-sm" data-act="logout"${a.loggedIn && !busy ? '' : ' disabled'}>Đăng xuất</button>
           <button class="btn-danger btn-sm" data-act="remove"${busy || view.accounts.length < 2 ? ' disabled' : ''}>Xoá</button>
@@ -170,8 +170,8 @@
       await api.updateAccount(id, { proxy: btn.parentElement.querySelector('[data-f="proxy"]').value.trim() }); // vừa gõ chưa rời ô thì lưu trước
       return render(await api.checkProxies());
     }
-    if (act === 'login') { await api.loginAccount(id); toast(`Đã mở Chrome của ${acc.name}. Đăng nhập Muse trong cửa sổ đó.`, 'info'); }
-    if (act === 'show' && !await api.showAccount(id)) toast('Không mở được Chrome của tài khoản này.', 'danger');
+    if (act === 'login') { await api.loginAccount(id); toast(`Đã mở trình duyệt của ${acc.name}. Đăng nhập Muse trong cửa sổ đó.`, 'info'); }
+    if (act === 'show' && !await api.showAccount(id)) toast('Không mở được trình duyệt của tài khoản này.', 'danger');
     if (act === 'quota') { btn.disabled = true; render(await api.checkQuota(id)); }
     if (act === 'logout') {
       if (!confirm(`Đăng xuất ${acc.name}? Muốn dùng lại phải đăng nhập lại.`)) return;
@@ -179,7 +179,7 @@
       toast(r?.ok ? `Đã đăng xuất ${acc.name}.` : r?.error || 'Không đăng xuất được.', r?.ok ? 'ok' : 'danger');
     }
     if (act === 'remove') {
-      if (!confirm(`Xoá ${acc.name}? Phiên đăng nhập Chrome của tài khoản này sẽ được đưa vào Thùng rác.`)) return;
+      if (!confirm(`Xoá ${acc.name}? Phiên đăng nhập trình duyệt của tài khoản này sẽ được đưa vào Thùng rác.`)) return;
       const r = await api.removeAccount(id);
       toast(r?.ok ? `Đã xoá ${acc.name}.` : r?.error || 'Không xoá được.', r?.ok ? 'ok' : 'danger');
     }
@@ -189,8 +189,8 @@
   accMax.addEventListener('change', () => saveSettings({ maxAccounts: Number(accMax.value) }));
   accTotal.addEventListener('change', () => saveSettings({ totalThreads: Number(accTotal.value) }));
   accMode.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) saveSettings({ mode: b.dataset.mode }); });
+  accPool.addEventListener('change', () => saveSettings({ usePool: accPool.checked })); // công tắc kho proxy dự phòng
   accTopup.addEventListener('change', () => saveSettings({ useTopup: accTopup.checked }));
-  accKeep.addEventListener('change', () => saveSettings({ keepGoing: accKeep.checked }));
   if (accProxyType) accProxyType.addEventListener('change', () => saveSettings({ proxyType: accProxyType.value }).then(() => api.listAccounts()).then(render));
   accProxies.addEventListener('change', () => saveSettings({ proxies: accProxies.value }).then(() => api.listAccounts()).then(render));
 
@@ -200,7 +200,7 @@
     btn.disabled = true;
     try {
       const acc = await api.addAccount(`Tài khoản ${view.accounts.length + 1}`);
-      toast(`Đã thêm ${acc?.name || 'tài khoản'}. Chrome mới đã mở, đăng nhập Muse trong đó.`, 'ok');
+      toast(`Đã thêm ${acc?.name || 'tài khoản'}. Trình duyệt mới đã mở, đăng nhập Muse trong đó.`, 'ok');
     } finally { btn.disabled = false; }
   });
   const busyBtn = async (btn, fn) => { btn.disabled = true; try { render(await fn()); } finally { btn.disabled = false; } };

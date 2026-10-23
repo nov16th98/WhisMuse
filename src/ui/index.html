@@ -426,7 +426,7 @@
         <div class="stage-header">
           <div>
             <h1 class="stage-title">Tài khoản Muse</h1>
-            <p class="stage-subtitle">Mỗi tài khoản 1 Chrome riêng, chạy song song. Đăng nhập 1 lần, app nhớ phiên.</p>
+            <p class="stage-subtitle">Mỗi tài khoản 1 trình duyệt riêng, chạy song song. Đăng nhập 1 lần, app nhớ phiên.</p>
           </div>
           <div class="row">
             <button id="acc-check-login" class="btn-ghost btn-sm">Kiểm tra phiên</button>
@@ -636,6 +636,19 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
             </div>
           </div>
           <div class="card-foot"><span class="muted small">Thử lại tốn thêm lượt Muse.</span><button id="set-save" class="btn">Lưu</button></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><div><h3>Trình duyệt</h3><p>App điều khiển trình duyệt Chromium (Chrome, Edge, Orbita) để chạy Muse. Đổi xong nhớ bấm Lưu.</p></div></div>
+          <div class="set-grid">
+            <div class="span-all">
+              <label class="label" for="set-browser">Trình duyệt dùng chạy task</label>
+              <select id="set-browser" class="select grow">
+                <option value="auto">Tự động (cái nào có sẵn)</option>
+              </select>
+            </div>
+          </div>
+          <div class="card-foot"><span id="set-browser-note" class="muted small">Đang kiểm tra…</span></div>
         </div>
 
         <div class="card">

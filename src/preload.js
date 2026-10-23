@@ -65,7 +65,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   trashFiles: (paths) => ipcRenderer.invoke('trash-files', paths),
   getSettings: () => ipcRenderer.invoke('get-settings'),
   saveSettings: (patch) => ipcRenderer.invoke('save-settings', patch),
-  selectFolder: () => ipcRenderer.invoke('select-folder'),
+  listBrowsers: () => ipcRenderer.invoke('list-browsers'),
+  getBrowser: () => ipcRenderer.invoke('get-browser'),
   
   // Listeners from Main process
   onStatusUpdate: (callback) => ipcRenderer.on('status-update', (_event, value) => callback(value)),

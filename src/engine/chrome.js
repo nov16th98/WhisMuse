@@ -8,12 +8,32 @@ const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
-
 const IS_MAC = process.platform === 'darwin';
-// Chrome của máy: Mac trong /Applications; Windows trong Program Files hoặc AppData\Local (cài riêng 1 người dùng)
-const CHROME_PATH = IS_MAC ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  : [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
-    .map(d => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')).find(p => fs.existsSync(p)) || 'chrome.exe';
+// Trình duyệt nhân Chromium điều khiển qua CDP được. Ưu tiên theo thứ tự; Orbita (GoLogin) là chống phát hiện.
+const BROWSER_CANDIDATES = IS_MAC ? [
+  { id: 'chrome', label: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
+  { id: 'orbita', label: 'Orbita', path: '/Applications/Orbita.app/Contents/MacOS/Orbita' },
+  { id: 'edge', label: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
+  { id: 'chromium', label: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
+] : [
+  { id: 'chrome', label: 'Google Chrome', paths: ['Google/Chrome/Application/chrome.exe'] },
+  { id: 'orbita', label: 'Orbita', paths: ['OrbitaBrowser/orbita.exe', 'Orbita/orbita.exe', 'Programs/Orbita/orbita.exe', 'orbita/orbita.exe'] },
+  { id: 'edge', label: 'Microsoft Edge', paths: ['Microsoft/Edge/Application/msedge.exe'] },
+  { id: 'chromium', label: 'Chromium', paths: ['Chromium/Application/chrome.exe'] },
+].flatMap(b => b.paths.flatMap(rel => [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
+  .map(d => ({ id: b.id, label: b.label, path: path.join(d, rel) }))));
+// Tìm đường dẫn trình duyệt theo ID; không chỉ định thì lấy cái đầu tiên có sẵn
+function resolveBrowser(browserId) {
+  const found = BROWSER_CANDIDATES.find(b => !browserId || b.id === browserId ? fs.existsSync(b.path) : false);
+  if (found) return found;
+  const installed = BROWSER_CANDIDATES.filter(b => fs.existsSync(b.path));
+  const wanted = BROWSER_CANDIDATES.find(b => b.id === browserId);
+  throw new Error(wanted
+    ? `Không tìm thấy ${wanted.label} — cài ${wanted.label} hoặc chọn trình duyệt khác ở Cài đặt`
+    : `Không tìm thấy trình duyệt Chromium — cài Google Chrome, Microsoft Edge hoặc Orbita rồi mở lại app`
+    + (installed.length ? ` (đang có: ${[...new Set(installed.map(b => b.label))].join(', ')})` : ''));
+}
+const CHROME_PATH = IS_MAC ? BROWSER_CANDIDATES[0].path : BROWSER_CANDIDATES.find(b => b.id === 'chrome' && fs.existsSync(b.path))?.path || 'chrome.exe';
 // Windows không có "ẩn app" như Mac → đẩy cửa sổ ra ngoài màn hình (vẫn chạy JS bình thường, không bị thu nhỏ)
 const OFF = { left: -32000, top: -32000 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -42,9 +62,11 @@ const VISIBLE_SHIM = `(() => {
 class Chrome extends EventEmitter {
   // proxy = { server: 'http://ip:port' | 'socks5://ip:port', username, password } — có user/pass thì trả lời đăng nhập proxy qua CDP Fetch
   // resolveProxy = async () => proxy | null: hỏi lại mỗi lần mở Chrome (đổi proxy chỉ cần đóng Chrome, lần sau tự mở với proxy mới)
-  constructor({ profileDir, url, chromePath = CHROME_PATH, proxy = null, resolveProxy = null }) {
+  // browser = 'auto' | 'chrome' | 'orbita' | 'edge' | 'chromium' — trình duyệt nhân Chromium để điều khiển
+  constructor({ profileDir, url, chromePath = null, browser = 'auto', proxy = null, resolveProxy = null }) {
     super();
-    Object.assign(this, { profileDir, url, chromePath, proxy, resolveProxy });
+    const resolved = chromePath ? { path: chromePath } : resolveBrowser(browser === 'auto' || !browser ? null : browser);
+    Object.assign(this, { profileDir, url, browser: resolved.label, chromePath: resolved.path, proxy, resolveProxy });
     this.proc = null;
     this.sessionId = '';
     this.seq = 0;
@@ -63,7 +85,7 @@ class Chrome extends EventEmitter {
 
   async launch() {
     if (this.proc) return this.attach();
-    if (!fs.existsSync(this.chromePath)) throw new Error('Không tìm thấy Google Chrome — cài Google Chrome rồi mở lại app');
+    if (!fs.existsSync(this.chromePath)) throw new Error(`Không tìm thấy ${this.browser || 'trình duyệt Chromium'} — cài Google Chrome, Microsoft Edge hoặc Orbita rồi chọn ở Cài đặt`);
     fs.mkdirSync(this.profileDir, { recursive: true });
     if (this.resolveProxy) this.proxy = await this.resolveProxy();
     const proc = spawn(this.chromePath, [
@@ -209,4 +231,4 @@ class Chrome extends EventEmitter {
   }
 }
 
-module.exports = { Chrome, CHROME_PATH };
+module.exports = { Chrome, CHROME_PATH, BROWSER_CANDIDATES, resolveBrowser };
