@@ -9,25 +9,31 @@ const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 const IS_MAC = process.platform === 'darwin';
-// Trình duyệt nhân Chromium điều khiển qua CDP được. Ưu tiên theo thứ tự; Orbita (GoLogin) là chống phát hiện.
+// Trình duyệt nhân Chromium điều khiển qua CDP được. Orbita (GoLogin) là trình duyệt chống phát hiện.
+// Orbita có thể: (1) nằm trong thư mục tool (portable, bản cũ không khoá licence), (2) cài trong AppData.
+const ROOT = path.join(__dirname, '..', '..'); // thư mục gốc tool — Orbita có thể để cạnh app
+const ORBITA_DIRS = IS_MAC ? ['/Applications'] : [
+  ROOT, // <tool>/orbita-browser/chrome.exe — bản portable đi kèm
+  path.join(process.env.LOCALAPPDATA || '', 'OrbitaBrowser'), // cài riêng
+  process.env.PROGRAMFILES || '', process.env['PROGRAMFILES(X86)'] || '', process.env.LOCALAPPDATA || '',
+].filter(Boolean);
+const WIN_PATHS = [
+  { id: 'orbita', label: 'Orbita', rel: ['orbita-browser/chrome.exe', 'orbita.exe', 'Orbita/orbita.exe', 'orbita/orbita.exe', 'Programs/Orbita/orbita.exe'] },
+  { id: 'edge', label: 'Microsoft Edge', rel: ['Microsoft/Edge/Application/msedge.exe'] },
+  { id: 'chromium', label: 'Chromium', rel: ['Chromium/Application/chrome.exe'] },
+];
 const BROWSER_CANDIDATES = IS_MAC ? [
-  { id: 'chrome', label: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
   { id: 'orbita', label: 'Orbita', path: '/Applications/Orbita.app/Contents/MacOS/Orbita' },
   { id: 'edge', label: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
   { id: 'chromium', label: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
-] : [
-  { id: 'chrome', label: 'Google Chrome', paths: ['Google/Chrome/Application/chrome.exe'] },
-  { id: 'orbita', label: 'Orbita', paths: ['OrbitaBrowser/orbita.exe', 'Orbita/orbita.exe', 'Programs/Orbita/orbita.exe', 'orbita/orbita.exe'] },
-  { id: 'edge', label: 'Microsoft Edge', paths: ['Microsoft/Edge/Application/msedge.exe'] },
-  { id: 'chromium', label: 'Chromium', paths: ['Chromium/Application/chrome.exe'] },
-].flatMap(b => b.paths.flatMap(rel => [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean)
-  .map(d => ({ id: b.id, label: b.label, path: path.join(d, rel) }))));
+] : WIN_PATHS.flatMap(b => ORBITA_DIRS.flatMap(d => b.rel.map(r => ({ id: b.id, label: b.label, path: path.join(d, r) }))));
 // Tìm đường dẫn trình duyệt theo ID; không chỉ định thì lấy cái đầu tiên có sẵn
 function resolveBrowser(browserId) {
-  const found = BROWSER_CANDIDATES.find(b => !browserId || b.id === browserId ? fs.existsSync(b.path) : false);
+  if (browserId === 'auto') browserId = null; // auto = lấy cái đầu tiên có sẵn
+  const wanted = BROWSER_CANDIDATES.find(b => b.id === browserId);
+  const found = BROWSER_CANDIDATES.find(b => (!browserId || b.id === browserId) && fs.existsSync(b.path));
   if (found) return found;
   const installed = BROWSER_CANDIDATES.filter(b => fs.existsSync(b.path));
-  const wanted = BROWSER_CANDIDATES.find(b => b.id === browserId);
   throw new Error(wanted
     ? `Không tìm thấy ${wanted.label} — cài ${wanted.label} hoặc chọn trình duyệt khác ở Cài đặt`
     : `Không tìm thấy trình duyệt Chromium — cài Google Chrome, Microsoft Edge hoặc Orbita rồi mở lại app`
