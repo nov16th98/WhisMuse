@@ -11,9 +11,15 @@ const path = require('path');
 const IS_MAC = process.platform === 'darwin';
 // Trình duyệt nhân Chromium điều khiển qua CDP được. Orbita (GoLogin) là trình duyệt chống phát hiện.
 // Orbita có thể: (1) nằm trong thư mục tool (portable, bản cũ không khoá licence), (2) cài trong AppData.
-const ROOT = path.join(__dirname, '..', '..'); // thư mục gốc tool — Orbita có thể để cạnh app
+// Thư mục gốc tìm Orbita: repo khi chạy node, resources/ khi chạy exe đóng gói (orbita-browser nằm trong extraResources)
+const ROOT = appRoot();
+function appRoot() {
+  if (!__dirname.includes('.asar')) return path.join(__dirname, '..', '..'); // node: repo/orbita-browser/
+  return path.dirname(path.dirname(__dirname)); // <app>/resources/app.asar/src/engine → <app>/resources/
+}
 const ORBITA_DIRS = IS_MAC ? ['/Applications'] : [
   ROOT, // <tool>/orbita-browser/chrome.exe — bản portable đi kèm
+  process.execPath && path.dirname(path.dirname(process.execPath)), // <installed>/orbita-browser/ cạnh exe setup
   path.join(process.env.LOCALAPPDATA || '', 'OrbitaBrowser'), // cài riêng
   process.env.PROGRAMFILES || '', process.env['PROGRAMFILES(X86)'] || '', process.env.LOCALAPPDATA || '',
 ].filter(Boolean);

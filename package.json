@@ -29,6 +29,11 @@
       {
         "from": "bin",
         "to": "bin"
+      },
+      {
+        "from": "orbita-browser",
+        "to": "orbita-browser",
+        "filter": ["**/*", "!debug.log"]
       }
     ],
     "win": {
