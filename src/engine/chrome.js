@@ -15,7 +15,7 @@ const IS_MAC = process.platform === 'darwin';
 const ROOT = appRoot();
 function appRoot() {
   if (!__dirname.includes('.asar')) return path.join(__dirname, '..', '..'); // node: repo/orbita-browser/
-  return path.dirname(path.dirname(__dirname)); // <app>/resources/app.asar/src/engine → <app>/resources/
+  return path.dirname(path.dirname(path.dirname(__dirname))); // .../resources/app.asar/src/engine → .../resources/
 }
 const ORBITA_DIRS = IS_MAC ? ['/Applications'] : [
   ROOT, // <tool>/orbita-browser/chrome.exe — bản portable đi kèm
