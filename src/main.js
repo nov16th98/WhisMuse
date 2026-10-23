@@ -84,6 +84,7 @@ function pageFor(id) {
 
 // Kho proxy dự phòng: tắt công tắc thì coi như kho trống
 const poolText = () => (accountStore.settings.usePool ? accountStore.settings.proxies : '');
+const poolScheme = () => (accountStore.settings.usePool ? accountStore.settings.proxyType || 'auto' : 'auto');
 // PROXY — kết quả kiểm tra gần nhất: dòng proxy → { ok, ms, error, checkedAt }
 const proxyHealth = new Map();
 const deadProxies = () => new Set([...proxyHealth].filter(([, h]) => !h.ok).map(([line]) => line));
@@ -92,8 +93,7 @@ const testProxy = async p => { const h = { ...await checkProxy(p), checkedAt: Da
 // Mỗi lần mở Chrome của tài khoản: chọn proxy (giữ cố định), thử nhanh; chết → đánh dấu, tự chọn cái khác
 async function proxyFor(id) {
   for (;;) {
-    const acc = accountStore.get(id);
-    const { proxy, auto } = pickProxy(acc, accountStore.list(), poolText(), deadProxies());
+    const { proxy, auto } = pickProxy(acc, accountStore.list(), poolText(), deadProxies(), poolScheme());
     if (auto !== acc.proxyAuto) accountStore.update(id, { proxyAuto: auto });
     if (!proxy) return null;
     const h = await testProxy(proxy);
@@ -109,7 +109,7 @@ function reapplyProxies() {
     const acc = accountStore.get(id);
     if (!acc || !page.chrome.proc || pool.busy(id) || logins.has(id)) continue;
     let want = null;
-    try { want = pickProxy(acc, accountStore.list(), poolText(), deadProxies()).proxy; } catch {}
+    try { want = pickProxy(acc, accountStore.list(), poolText(), deadProxies(), poolScheme()).proxy; } catch {}
     if ((want?.line || '') !== (page.chrome.proxy?.line || '')) page.chrome.close().catch(() => {});
   }
 }
@@ -128,11 +128,11 @@ function accountsView() {
   // proxyFixed: proxy riêng gõ ở ô Proxy của tài khoản → { label, error, health }
   const proxyFixed = a => {
     if (!a.proxy || a.proxy === 'none') return null;
-    const p = parseProxy(a.proxy);
+    const p = parseProxy(a.proxy, poolScheme());
     return { label: p.error ? '' : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null };
   };
   const accounts = accountStore.list().map(a => ({ ...a, pausedUntil: pausedUntil(a, settings, now), proxyNow: proxyNow(a.id), proxyFixed: proxyFixed(a) }));
-  const proxies = parseList(poolText()).map(p => ({ line: p.line, label: p.error ? p.line : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null }));
+  const proxies = parseList(poolText(), poolScheme()).map(p => ({ line: p.line, label: p.error ? p.line : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null, scheme: p.scheme }));
   return { accounts, settings, running, proxies, blocked: blockedReason(), now };
 }
 
@@ -380,8 +380,8 @@ ipcMain.handle('accounts-settings', (_event, patch) => {
 });
 ipcMain.handle('proxies-check', async () => {
   // kho dự phòng + proxy riêng của từng tài khoản
-  const own = accountStore.list().filter(a => a.proxy && a.proxy !== 'none').map(a => parseProxy(a.proxy)).filter(p => !p.error);
-  await Promise.all([...new Map([...parseList(poolText()), ...own].map(p => [p.line, p])).values()].map(testProxy));
+  const own = accountStore.list().filter(a => a.proxy && a.proxy !== 'none').map(a => parseProxy(a.proxy, poolScheme())).filter(p => !p.error);
+  await Promise.all([...new Map([...parseList(poolText(), poolScheme()), ...own].map(p => [p.line, p])).values()].map(testProxy));
   reapplyProxies();
   pump();
   return accountsView();
@@ -687,13 +687,17 @@ ipcMain.handle('trash-files', async (_event, paths = []) => {
 });
 // Cài đặt chung (user_config.json)
 const SETTING_KEYS = ['outputDir', 'maxAttempts', 'imageTimeoutMin', 'videoTimeoutMin'];
-ipcMain.handle('get-settings', () => ({ ...runConfig(), ...Object.fromEntries(SETTING_KEYS.map(k => [k, configManager.get()[k]])), outputDir: outDir() }));
+ipcMain.handle('get-settings', () => {
+  const raw = configManager.get();
+  const present = Object.fromEntries(SETTING_KEYS.filter(k => raw[k] != null).map(k => [k, raw[k]]));
+  return { ...runConfig(), ...present, outputDir: outDir() };
+});
 ipcMain.handle('save-settings', (_event, patch = {}) => {
   configManager.save(Object.fromEntries(Object.entries(patch).filter(([k]) => SETTING_KEYS.includes(k))));
   return runConfig();
 });
 ipcMain.handle('select-folder', async () => {
-  const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'], defaultPath: outDir() });
+  const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory', 'promptToCreate'], defaultPath: outDir(), title: 'Chọn thư mục lưu video' });
   return r.canceled ? null : r.filePaths[0];
 });
 

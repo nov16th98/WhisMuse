@@ -8,7 +8,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 
-const DEFAULT_SETTINGS = { maxAccounts: 2, totalThreads: 2, mode: 'rotate', useTopup: true, keepGoing: false, proxies: '', usePool: false };
+const DEFAULT_SETTINGS = { maxAccounts: 2, totalThreads: 2, mode: 'rotate', useTopup: true, keepGoing: false, proxies: '', proxyType: 'auto', usePool: false };
 const clamp = (v, lo, hi, def) => Math.min(Math.max(parseInt(v, 10) || def, lo), hi);
 
 function cleanSettings(s = {}) {
@@ -19,7 +19,8 @@ function cleanSettings(s = {}) {
     useTopup: s.useTopup ?? DEFAULT_SETTINGS.useTopup,
     keepGoing: s.keepGoing ?? DEFAULT_SETTINGS.keepGoing,
     proxies: String(s.proxies ?? '').slice(0, 20000), // mỗi dòng 1 proxy, xem engine/proxy.js
-    usePool: Boolean(s.usePool ?? String(s.proxies ?? '').trim()) // công tắc kho proxy dự phòng; bản cũ đã có danh sách → coi như bật
+    usePool: Boolean(s.usePool ?? String(s.proxies ?? '').trim()), // công tắc kho proxy dự phòng; bản cũ đã có danh sách → coi như bật
+    proxyType: ['auto', 'http', 'https', 'socks5'].includes(s.proxyType) ? s.proxyType : 'auto', // loại proxy áp dụng cho cả kho
   };
 }
 

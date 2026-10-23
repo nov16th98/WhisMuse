@@ -6,11 +6,13 @@
 
 const net = require('net');
 
-function parseProxy(line) {
+// parseProxy(line, forceScheme?) — forceScheme: 'http' | 'https' | 'socks5' ép loại cho dòng không ghi http:// hay socks5://
+function parseProxy(line, forceScheme = '') {
   const raw = String(line || '').trim();
   const m = /^(?:(https?|socks5h?):\/\/)?(?:([^:@\s]+):([^@\s]*)@)?([^:@\s]+):(\d{1,5})(?::([^:\s]+):(\S*))?$/i.exec(raw);
   if (!m) return { line: raw, error: 'Sai định dạng' };
-  const scheme = (m[1] || 'http').toLowerCase().replace(/^socks5h$/, 'socks5');
+  let scheme = (m[1] || (forceScheme || 'http')).toLowerCase().replace(/^socks5h$/, 'socks5');
+  if (scheme === 'https') scheme = 'http'; // proxy https/CONNECT vẫn chạy qua http proxy (Chrome)
   const [host, port] = [m[4], Number(m[5])];
   const username = m[2] ?? m[6] ?? '', password = m[3] ?? m[7] ?? '';
   if (!port || port > 65535) return { line: raw, error: 'Sai cổng' };
@@ -19,7 +21,7 @@ function parseProxy(line) {
 }
 
 // Văn bản nhiều dòng → danh sách proxy (bỏ dòng trống, dòng # ghi chú, dòng trùng)
-const parseList = text => [...new Set(String(text || '').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#')))].map(parseProxy);
+const parseList = (text, forceScheme = '') => [...new Set(String(text || '').split(/\r?\n/).map(s => s.trim()).filter(s => s && !s.startsWith('#')))].map(p => parseProxy(p, forceScheme));
 
 // Mở đường hầm tới muse.ai:443 qua proxy → { ok, ms, error }
 function checkProxy(p, { target = 'muse.ai', port = 443, timeoutMs = 8000 } = {}) {
@@ -59,11 +61,11 @@ function checkProxy(p, { target = 'muse.ai', port = 443, timeoutMs = 8000 } = {}
  * dead = Set các dòng đang chết. Trả { proxy (đã parse) | null, auto (dòng cần lưu vào proxyAuto) }.
  * Danh sách có proxy mà không còn cái nào sống → lỗi (không lặng lẽ dùng IP thật, tránh lộ các tài khoản cùng 1 IP).
  */
-function pickProxy(acc, accounts, text, dead = new Set()) {
-  const list = parseList(text).filter(p => !p.error);
+function pickProxy(acc, accounts, text, dead = new Set(), forceScheme = '') {
+  const list = parseList(text, forceScheme).filter(p => !p.error);
   if (acc.proxy === 'none') return { proxy: null, auto: acc.proxyAuto || '' };
   if (acc.proxy) {
-    const p = parseProxy(acc.proxy);
+    const p = parseProxy(acc.proxy, forceScheme);
     if (p.error) throw new Error(`Proxy của ${acc.name} lỗi: ${p.error}`);
     return { proxy: p, auto: acc.proxyAuto || '' };
   }

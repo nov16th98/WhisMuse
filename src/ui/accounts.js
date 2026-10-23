@@ -14,8 +14,9 @@
   const accTopup = $('acc-topup');
   const accKeep = $('acc-keep');
   const accProxies = $('acc-proxies');
+  const accPool = $('acc-pool');
+  const accProxyType = $('acc-proxy-type');
   let view = { accounts: [], settings: {}, running: {}, proxies: [] };
-
   // [tone, chữ] của 1 tài khoản — dùng cho chip thanh trên và dòng trong tab
   function state(a) {
     const n = view.running[a.id] || 0;
@@ -82,7 +83,24 @@
       const [tone, text] = p.error ? ['danger', p.error] : !h ? ['muted', 'chưa kiểm tra'] : h.ok ? ['ok', `sống · ${h.ms}ms`] : ['danger', `chết · ${h.error}`];
       return `<span>${chip(tone, `${p.label}: ${text}`)}${users ? ` <span class="muted">→ ${users}</span>` : ''}</span>`;
     }).join('');
-    $('acc-proxy-pool').innerHTML = view.proxies.filter(p => !p.error).map(p => `<option value="${escapeHtml(p.line)}">${escapeHtml(p.label)}</option>`).join('');
+  }
+  // Bảng proxy đã lưu: dòng · loại · trạng thái · tài khoản đang dùng · gán/xoá
+  function renderProxyTable() {
+    const box = $('acc-proxy-list');
+    if (!box) return;
+    const rows = view.proxies || [];
+    if (!rows.length) { box.innerHTML = '<div class="small muted" style="padding:10px 12px">Chưa có proxy nào trong kho.</div>'; return; }
+    box.innerHTML = `<table><thead><tr><th>Proxy</th><th>Loại</th><th>Trạng thái</th><th>Đang dùng</th><th></th></tr></thead><tbody>${rows.map(p => {
+      const h = p.health, users = view.accounts.filter(a => proxyOf(a) === p.line).map(a => escapeHtml(a.name)).join(', ');
+      const [tone, text] = p.error ? ['danger', p.error] : !h ? ['muted', 'chưa kiểm tra'] : h.ok ? ['ok', `sống · ${h.ms}ms`] : ['danger', `chết · ${h.error}`];
+      return `<tr data-line="${escapeHtml(p.line)}">
+        <td class="pt-line" title="${escapeHtml(p.line)}">${escapeHtml(p.label)}</td>
+        <td>${escapeHtml((p.scheme || 'http').toUpperCase())}</td>
+        <td>${chip(tone, text)}</td>
+        <td>${users ? `<span class="muted">${users}</span>` : '<span class="muted">—</span>'}</td>
+        <td class="pt-acts"><button class="btn-ghost btn-sm" data-pact="assign">Gán</button> <button class="btn-danger btn-sm" data-pact="del">Xoá</button></td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
   }
 
   function renderList() {
@@ -114,15 +132,13 @@
     if (!typing(accTotal)) accTotal.value = s.totalThreads ?? '';
     accMode.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
     accTopup.checked = Boolean(s.useTopup);
-    accKeep.checked = Boolean(s.keepGoing);
+    accPool.checked = Boolean(s.usePool);
     if (!typing(accProxies)) accProxies.value = s.proxies ?? '';
-    $('acc-pool').checked = Boolean(s.usePool);
-    $('acc-proxy-box').hidden = !s.usePool;
+    if (accProxyType) accProxyType.value = ['auto', 'http', 'https', 'socks5'].includes(s.proxyType) ? s.proxyType : 'auto';
   }
 
   let pending = false;
-  function render(v) {
-    if (v) view = v;
+  function render(v) { if (v) view = v;
     renderChips();
     renderSettings();
     renderProxies();
@@ -130,6 +146,7 @@
     // Đang sửa tên / proxy thì để sau khi rời ô mới vẽ lại
     if (list.contains(document.activeElement) && ['name', 'proxy'].includes(document.activeElement.dataset.f)) { pending = true; return; }
     renderList();
+    renderProxyTable();
   }
   list.addEventListener('focusout', () => { if (pending) { pending = false; setTimeout(renderList); } });
 
@@ -168,13 +185,13 @@
     }
   });
 
-  const saveSettings = patch => api.saveAccountSettings(patch).then(settings => render({ ...view, settings }));
+  const saveSettings = patch => api.saveAccountSettings(patch).then(() => api.listAccounts()).then(render); // cài đặt đổi → tải lại view (proxies tính theo usePool)
   accMax.addEventListener('change', () => saveSettings({ maxAccounts: Number(accMax.value) }));
   accTotal.addEventListener('change', () => saveSettings({ totalThreads: Number(accTotal.value) }));
   accMode.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) saveSettings({ mode: b.dataset.mode }); });
   accTopup.addEventListener('change', () => saveSettings({ useTopup: accTopup.checked }));
   accKeep.addEventListener('change', () => saveSettings({ keepGoing: accKeep.checked }));
-  $('acc-pool').addEventListener('change', e => saveSettings({ usePool: e.target.checked }).then(() => api.listAccounts()).then(render));
+  if (accProxyType) accProxyType.addEventListener('change', () => saveSettings({ proxyType: accProxyType.value }).then(() => api.listAccounts()).then(render));
   accProxies.addEventListener('change', () => saveSettings({ proxies: accProxies.value }).then(() => api.listAccounts()).then(render));
 
   // Khoá nút tới khi thêm xong: bấm 2 lần không ra 2 tài khoản / 2 Chrome
@@ -189,10 +206,29 @@
   const busyBtn = async (btn, fn) => { btn.disabled = true; try { render(await fn()); } finally { btn.disabled = false; } };
   $('acc-check-quota').addEventListener('click', e => busyBtn(e.currentTarget, () => api.checkQuota()));
   $('acc-proxy-check').addEventListener('click', e => busyBtn(e.currentTarget, async () => {
-    await saveSettings({ proxies: accProxies.value }); // vừa gõ chưa rời ô thì lưu trước
+    await saveSettings({ proxies: accProxies.value, ...(accProxyType ? { proxyType: accProxyType.value } : {}) }); // vừa gõ chưa rời ô thì lưu trước
     return api.checkProxies();
   }));
-  $('acc-check-login').addEventListener('click', e => busyBtn(e.currentTarget, () => api.checkLogins()));
+  // Bảng proxy: Gán vào tài khoản / Xoá khỏi kho
+  $('acc-proxy-list').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-pact]');
+    if (!btn) return;
+    const line = btn.closest('[data-line]')?.dataset.line;
+    if (!line) return;
+    if (btn.dataset.pact === 'del') {
+      const keep = (view.proxies || []).map(p => p.line).filter(l => l !== line).join('\n');
+      await saveSettings({ proxies: keep });
+      render(await api.listAccounts());
+      return toast('Đã xoá proxy khỏi kho.', 'ok');
+    }
+    if (btn.dataset.pact === 'assign') {
+      const acc = (view.accounts || []).find(a => a.enabled) || view.accounts[0];
+      if (!acc) return toast('Không có tài khoản để gán.', 'danger');
+      await api.updateAccount(acc.id, { proxy: line });
+      render(await api.listAccounts());
+      toast(`Đã gán proxy cho ${acc.name}.`, 'ok');
+    }
+  });
 
   api.onAccountsUpdate(render);
   document.addEventListener('app:tab', e => { if (e.detail === 'tab-accounts') api.listAccounts().then(render); });
