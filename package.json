@@ -1,0 +1,50 @@
+{
+  "name": "whismuse",
+  "version": "1.0.0",
+  "description": "WhisMuse - Muse Studio Pro",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "keywords": [],
+  "author": "Horizon LLC",
+  "license": "Proprietary",
+  "type": "commonjs",
+  "productName": "WhisMuse",
+  "edition": "customer",
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "com.horizon.whismuse",
+    "productName": "WhisMuse",
+    "files": [
+      "src/**/*",
+      "!**/*.test.js"
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icons/icon256.png"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "icon": "build/icons/icon128.png"
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

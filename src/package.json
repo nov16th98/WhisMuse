@@ -1,0 +1,10 @@
+{
+  "name": "whismuse",
+  "version": "1.0.0",
+  "description": "WhisMuse - Muse Studio Pro",
+  "main": "main.js",
+  "author": "Horizon LLC",
+  "license": "Proprietary",
+  "edition": "customer",
+  "productName": "WhisMuse"
+}
