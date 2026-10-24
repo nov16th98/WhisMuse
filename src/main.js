@@ -171,7 +171,7 @@ function pushStatus() {
   });
 }
 
-// Đăng nhập 1 tài khoản: chưa đăng nhập → hiện Chrome của tài khoản đó, dò tới khi xong rồi thu nhỏ
+// Đăng nhập 1 tài khoản: chưa đăng nhập → hiện Orbita của tài khoản đó, dò tới khi xong rồi thu nhỏ
 const logins = new Map();
 function loginAccount(id) {
   if (logins.has(id)) { pageFor(id).show().catch(() => {}); return logins.get(id); }
@@ -193,17 +193,14 @@ function loginAccount(id) {
   return job;
 }
 
-// Mở app: Chrome mở ẩn. 1 tài khoản chưa đăng nhập → hiện Chrome để đăng nhập. Nhiều tài khoản → chưa đăng nhập thì
-// vẫn ẩn, chờ người dùng bấm Đăng nhập (không bật nhiều cửa sổ một lúc).
+// Mở app: Orbita chỉ chạy ẩn để dò phiên, không tự hiện cửa sổ. Tài khoản chưa đăng nhập → đóng Orbita ẩn,
+// chờ người dùng bấm Đăng nhập mới mở trình duyệt (không bật cửa sổ mỗi lần mở tool).
 async function startAccounts() {
   const on = accountStore.list().filter(a => a.enabled);
-  // Dò ngầm trước (trang đang tải thì login() báo chưa) → chỉ hiện Chrome khi thật sự chưa đăng nhập
-  const single = accountStore.list().length === 1 && on.length === 1;
+  // Dò ngầm trước (trang đang tải thì login() báo chưa) → chỉ kết luận sau khi hết lượt dò
   await Promise.all(on.map(async a => {
     const ok = await pool.checkLogin(a.id);
     if (ok) await pool.refreshQuota(a.id);
-    else if (single) await loginAccount(a.id);
-    // Nhiều tài khoản: tài khoản chưa đăng nhập thì đóng luôn Chrome ẩn của nó (không để Chrome thừa), bấm Đăng nhập mới mở
     else if (!logins.has(a.id)) await pageFor(a.id).chrome?.close().catch(() => {});
   }));
   pool.pump();
