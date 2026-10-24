@@ -14,9 +14,61 @@ const path = require('path');
 const orbita = require('./orbita');
 
 const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
 // Windows không có "ẩn app" như Mac → đẩy cửa sổ ra ngoài màn hình (vẫn chạy JS bình thường, không bị thu nhỏ)
 const OFF = { left: -32000, top: -32000 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// Đẩy ra ngoài màn hình vẫn để lại nút trên taskbar (nhất là cửa sổ phiên cũ Chrome tự khôi phục) → SW_HIDE mới ẩn thật
+const SW_HIDE = 0, SW_SHOWNA = 8;
+const PS_EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const PS_WIN = `Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public class OrbitaWin {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int idx);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public struct RECT { public int L, T, R, B; }
+  public static void Do(uint pid, int cmd) {
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) ShowWindow(h, cmd);
+      return true;
+    }, IntPtr.Zero);
+  }
+  public static int DoAt(uint pid, int cmd, int left, int top, int width, int height) {
+    int n = 0;
+    EnumWindows((h, l) => {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000) {
+        RECT r; GetWindowRect(h, out r);
+        if (Math.Abs(r.L - left) <= 2 && Math.Abs(r.T - top) <= 2 && Math.Abs((r.R - r.L) - width) <= 2 && Math.Abs((r.B - r.T) - height) <= 2) { ShowWindow(h, cmd); n++; }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return n;
+  }
+}
+'@
+`;
+function psWindows(pid, cmd, guardMs = 0) {
+  let script = `${PS_WIN}[OrbitaWin]::Do(${Number(pid)}, ${cmd})`;
+  if (guardMs) {
+    script += `\n$end = [DateTime]::Now.AddMilliseconds(${guardMs}); while ([DateTime]::Now -lt $end) { Start-Sleep -Milliseconds 250; [OrbitaWin]::Do(${Number(pid)}, ${SW_HIDE}) }`;
+  }
+  return execFile(PS_EXE, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+    { windowsHide: true, timeout: guardMs + 10e3 }, () => {});
+}
+function psShowAt(pid, { left, top, width, height }) {
+  const script = `${PS_WIN}$n = [OrbitaWin]::DoAt(${Number(pid)}, ${SW_SHOWNA}, ${left}, ${top}, ${width}, ${height}); Write-Output $n`;
+  return new Promise(resolve => {
+    execFile(PS_EXE, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
+      { windowsHide: true, timeout: 10e3 }, (err, stdout) => resolve(parseInt(String(stdout).trim(), 10) || 0));
+  });
+}
 // Ẩn/hiện cả app Orbita theo PID (như Cmd+H): không cửa sổ, không thu nhỏ xuống Dock, JS vẫn chạy (đã có cờ chống throttle)
 const appProc = (pid, act, done) => execFile('osascript', ['-l', 'JavaScript', '-e',
   `ObjC.import('AppKit'); const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}); app.${act}`], done);
@@ -163,6 +215,8 @@ class Chrome extends EventEmitter {
       // Proxy có mật khẩu: bắt yêu cầu đăng nhập proxy ở cấp trình duyệt (mọi tab) rồi trả user/pass
       if (this.proxy?.username) await this.cmd('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*' }] });
       await this.attach();
+      // Cửa sổ phiên cũ Chrome khôi phục lúc mở có thể xuất hiện muộn → canh ẩn thêm 10s (show() sẽ dừng canh)
+      if (IS_WIN) this.guard = psWindows(proc.pid, SW_HIDE, 10e3);
       await this.hide().catch(() => {}); // mở xong ẩn ngay; cần đăng nhập thì show()
       // Orbita mới mở đôi khi tự hiện lại ~1–2s sau (dựng cửa sổ đầu) → canh 10s, hiện lại thì ẩn lại; show() dừng canh
       if (IS_MAC) this.guard = appProc(proc.pid, `hide; for (let i = 0; i < 40; i++) { ${TICK}; if (!app.hidden) app.hide; }`, () => {});
@@ -261,6 +315,8 @@ class Chrome extends EventEmitter {
 
   onExit(proc) {
     if (this.proc !== proc) return;
+    this.guard?.kill();
+    this.guard = null;
     this.proc = null;
     this.sessionId = '';
     this.ws = null;
@@ -299,19 +355,42 @@ class Chrome extends EventEmitter {
     if (bounds) await this.cmd('Browser.setWindowBounds', { windowId, bounds });
   }
 
+  // Win32 chỉ ẩn được cửa sổ đang có; chờ PowerShell nạp xong để show() chắc chắn thấy cửa sổ hiện lại
+  winShow(visible) {
+    if (!IS_WIN || !this.proc) return Promise.resolve();
+    return new Promise(resolve => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      const p = psWindows(this.proc.pid, visible ? SW_SHOWNA : SW_HIDE);
+      p.once('exit', finish);
+      p.once('error', finish);
+      setTimeout(finish, 3000).unref();
+    });
+  }
+
+  // Chỉ hiện cửa sổ Muse (khớp đúng vị trí vừa đặt); cửa sổ phiên cũ vẫn ẩn, không lọt lên taskbar
+  async winShowTarget(bounds) {
+    if (!IS_WIN || !this.proc) return;
+    const n = await psShowAt(this.proc.pid, bounds);
+    if (!n) await this.winShow(true); // không khớp được (DPI lạ...) → hiện tất cả để còn đăng nhập được
+  }
+
   async show() {
     this.guard?.kill();
+    const bounds = IS_MAC ? null : { left: 80, top: 40, width: 1200, height: 860 };
     if (IS_MAC) await appCall(this.proc.pid, 'unhide');
-    await this.setWindow(IS_MAC ? null : { left: 80, top: 40, width: 1200, height: 860 });
+    await this.setWindow(bounds);
+    if (IS_WIN) await this.winShowTarget(bounds);
     await this.cmd('Target.activateTarget', { targetId: this.targetId });
     if (IS_MAC) await appCall(this.proc.pid, 'activateWithOptions(2)'); // 2 = bỏ qua app khác, đưa Orbita lên trước
   }
 
   // Mac: Orbita vừa mở chưa khởi động xong thì lệnh hide bị bỏ qua → thử lại tới khi ẩn được (tối đa ~10s)
-  hide() {
-    if (!this.proc) return Promise.resolve();
-    if (!IS_MAC) return this.setWindow(OFF);
-    return appCall(this.proc.pid, `hide; for (let i = 0; i < 40 && !app.hidden; i++) { ${TICK}; app.hide; }`);
+  async hide() {
+    if (!this.proc) return;
+    if (IS_MAC) return appCall(this.proc.pid, `hide; for (let i = 0; i < 40 && !app.hidden; i++) { ${TICK}; app.hide; }`);
+    await this.setWindow(OFF);
+    await this.winShow(false);
   }
 
   async clearSiteData(origin) {
@@ -331,6 +410,8 @@ class Chrome extends EventEmitter {
       clearTimeout(timer);
       killTree(proc);
     } finally {
+      this.guard?.kill();
+      this.guard = null;
       if (this.proc === proc) this.proc = null;
       this.sessionId = '';
       try { this.ws?.close(); } catch {}

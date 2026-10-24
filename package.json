@@ -1,6 +1,6 @@
 {
   "name": "whismuse",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "WhisMuse - Muse Studio Pro",
   "main": "src/main.js",
   "scripts": {
@@ -33,7 +33,10 @@
       {
         "from": "orbita-browser",
         "to": "orbita-browser",
-        "filter": ["**/*", "!debug.log"]
+        "filter": [
+          "**/*",
+          "!debug.log"
+        ]
       }
     ],
     "win": {
