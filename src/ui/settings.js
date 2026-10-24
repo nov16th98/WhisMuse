@@ -19,6 +19,7 @@
   const save = patch => api.saveSettings({
     maxAttempts: Number($('set-attempts').value),
     imageTimeoutMin: Number($('set-img-min').value),
+    videoTimeoutMin: Number($('set-vid-min').value),
     browser: $('set-browser')?.value || 'auto',
     ...patch,
   });

@@ -537,8 +537,8 @@ ipcMain.handle('select-image-file', async (_event, multi = false) => {
   return multi ? files : files[0];
 });
 
-// Ghép các video cảnh thành 1 file bằng ffmpeg: ưu tiên bản đóng gói kèm app (resources/bin), rồi Homebrew (app mở từ Finder không có PATH). % gửi qua 'merge-progress'.
-const bin = n => [path.join(process.resourcesPath, 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
+// Ghép các video cảnh thành 1 file bằng ffmpeg: ưu tiên bản đóng gói kèm app (resources/bin), rồi repo khi chạy dev, rồi Homebrew (app mở từ Finder không có PATH). % gửi qua 'merge-progress'.
+const bin = n => [path.join(process.resourcesPath, 'bin'), path.join(__dirname, '..', 'bin'), '/opt/homebrew/bin', '/usr/local/bin']
   .map(d => path.join(d, IS_MAC ? n : n + '.exe')).find(p => fs.existsSync(p));
 const NO_FFMPEG = IS_MAC ? 'Chưa cài ffmpeg. Chạy: brew install ffmpeg' : 'Thiếu ffmpeg trong thư mục cài app — cài lại app';
 ipcMain.handle('merge-videos', async (_event, paths = [], name = '') => {

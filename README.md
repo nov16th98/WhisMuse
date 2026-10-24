@@ -37,17 +37,10 @@ Lệnh `electron` trong `node_modules/.bin` không chạy trực tiếp được
 - `tab-api` ẩn đúng theo edition `customer`
 - `app.css` nạp đủ 371 rules, cả 10 module js đều chạy
 - IPC roundtrip ngon: `listTasks`, `getSettings`, `listAccounts`, `getStudio`,
-  `listLibrary`, `getAppConfig`
+  `listLibrary`, `getAppConfig`, `getUserConfig`, `queueLoad`, `listBrowsers`
 - Studio layout: compose 320px · queue 440px · detail 340px
-- `CONSOLE/PAGE ERRORS: NONE`
+- `CONSOLE/PAGE ERRORS: NONE` (kiểm tra bằng Electron + CDP, userData tạm)
 
-Một cảnh báo duy nhất trong log khi mở app:
-
-```
-[Main] Chrome lỗi: Không tìm thấy Google Chrome — cài Google Chrome rồi mở lại app
-```
-
-Đây là behavior thật của app, không phải lỗi build: engine `engine/chrome.js`
-spawn Chrome thật (đường dẫn Mac `Applications/` hoặc Windows
-`Program Files\Google\Chrome\Application\chrome.exe`) để điều khiển Muse qua CDP.
-Máy này chưa cài Chrome nên thông báo đó hiện ra — cài Chrome là hết.
+Engine `engine/chrome.js` tự dò Orbita (kèm trong tool), Google Chrome, Microsoft
+Edge và Chromium để điều khiển Muse qua CDP; chọn trình duyệt ở Cài đặt. Máy build
+này không cài Chrome nên danh sách chỉ có Orbita + Edge — vẫn chạy bình thường.

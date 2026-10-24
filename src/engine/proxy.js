@@ -11,7 +11,9 @@ function parseProxy(line, forceScheme = '') {
   const raw = String(line || '').trim();
   const m = /^(?:(https?|socks5h?):\/\/)?(?:([^:@\s]+):([^@\s]*)@)?([^:@\s]+):(\d{1,5})(?::([^:\s]+):(\S*))?$/i.exec(raw);
   if (!m) return { line: raw, error: 'Sai định dạng' };
-  let scheme = (m[1] || (forceScheme || 'http')).toLowerCase().replace(/^socks5h$/, 'socks5');
+  // 'auto' = đọc loại từ chính dòng proxy; dòng không ghi loại thì mặc định http
+  const forced = /^auto$/i.test(forceScheme) ? '' : String(forceScheme || '').toLowerCase();
+  let scheme = (m[1] || forced || 'http').toLowerCase().replace(/^socks5h$/, 'socks5');
   if (scheme === 'https') scheme = 'http'; // proxy https/CONNECT vẫn chạy qua http proxy (Chrome)
   const [host, port] = [m[4], Number(m[5])];
   const username = m[2] ?? m[6] ?? '', password = m[3] ?? m[7] ?? '';

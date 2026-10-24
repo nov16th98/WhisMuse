@@ -132,6 +132,7 @@
     if (!typing(accTotal)) accTotal.value = s.totalThreads ?? '';
     accMode.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('active', b.dataset.mode === s.mode));
     accTopup.checked = Boolean(s.useTopup);
+    accKeep.checked = Boolean(s.keepGoing);
     accPool.checked = Boolean(s.usePool);
     if (!typing(accProxies)) accProxies.value = s.proxies ?? '';
     if (accProxyType) accProxyType.value = ['auto', 'http', 'https', 'socks5'].includes(s.proxyType) ? s.proxyType : 'auto';
@@ -191,6 +192,7 @@
   accMode.addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) saveSettings({ mode: b.dataset.mode }); });
   accPool.addEventListener('change', () => saveSettings({ usePool: accPool.checked })); // công tắc kho proxy dự phòng
   accTopup.addEventListener('change', () => saveSettings({ useTopup: accTopup.checked }));
+  accKeep.addEventListener('change', () => saveSettings({ keepGoing: accKeep.checked }));
   if (accProxyType) accProxyType.addEventListener('change', () => saveSettings({ proxyType: accProxyType.value }).then(() => api.listAccounts()).then(render));
   accProxies.addEventListener('change', () => saveSettings({ proxies: accProxies.value }).then(() => api.listAccounts()).then(render));
 
@@ -204,6 +206,7 @@
     } finally { btn.disabled = false; }
   });
   const busyBtn = async (btn, fn) => { btn.disabled = true; try { render(await fn()); } finally { btn.disabled = false; } };
+  $('acc-check-login').addEventListener('click', e => busyBtn(e.currentTarget, () => api.checkLogins()));
   $('acc-check-quota').addEventListener('click', e => busyBtn(e.currentTarget, () => api.checkQuota()));
   $('acc-proxy-check').addEventListener('click', e => busyBtn(e.currentTarget, async () => {
     await saveSettings({ proxies: accProxies.value, ...(accProxyType ? { proxyType: accProxyType.value } : {}) }); // vừa gõ chưa rời ô thì lưu trước

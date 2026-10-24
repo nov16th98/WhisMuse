@@ -25,11 +25,13 @@ const ORBITA_DIRS = IS_MAC ? ['/Applications'] : [
 ].filter(Boolean);
 const WIN_PATHS = [
   { id: 'orbita', label: 'Orbita', rel: ['orbita-browser/chrome.exe', 'orbita.exe', 'Orbita/orbita.exe', 'orbita/orbita.exe', 'Programs/Orbita/orbita.exe'] },
+  { id: 'chrome', label: 'Google Chrome', rel: ['Google/Chrome/Application/chrome.exe'] },
   { id: 'edge', label: 'Microsoft Edge', rel: ['Microsoft/Edge/Application/msedge.exe'] },
   { id: 'chromium', label: 'Chromium', rel: ['Chromium/Application/chrome.exe'] },
 ];
 const BROWSER_CANDIDATES = IS_MAC ? [
   { id: 'orbita', label: 'Orbita', path: '/Applications/Orbita.app/Contents/MacOS/Orbita' },
+  { id: 'chrome', label: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
   { id: 'edge', label: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
   { id: 'chromium', label: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
 ] : WIN_PATHS.flatMap(b => ORBITA_DIRS.flatMap(d => b.rel.map(r => ({ id: b.id, label: b.label, path: path.join(d, r) }))));

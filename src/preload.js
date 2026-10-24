@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   logoutMuse: () => ipcRenderer.invoke('logout-muse'),
   selectVideoFile: () => ipcRenderer.invoke('select-video-file'),
   selectImageFile: (multi) => ipcRenderer.invoke('select-image-file', multi),
+  selectFolder: () => ipcRenderer.invoke('select-folder'),
   queueLoad: () => ipcRenderer.invoke('queue-load'),
   queueSave: (data) => ipcRenderer.invoke('queue-save', data),
   fetchImageBase64: (url) => ipcRenderer.invoke('fetch-image-base64', url),
