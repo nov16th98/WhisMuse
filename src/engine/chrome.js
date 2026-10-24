@@ -1,63 +1,29 @@
 /**
- * CHROME — mở Google Chrome thật của máy (không headless) với profile riêng, điều khiển qua CDP bằng pipe.
- * Pipe: fd 3 = app ghi lệnh, fd 4 = Chrome trả lời; mỗi tin là JSON kết thúc bằng \0. Không mở cổng mạng nào.
- * Chrome 136+ không cho điều khiển profile chính → mỗi tài khoản 1 thư mục profile riêng.
+ * ORBITA — mở Orbita 135 kèm app (nhân Chromium, không headless) với profile riêng và điều khiển qua CDP.
+ * Orbita không hỗ trợ --remote-debugging-pipe → mở --remote-debugging-port trên 127.0.0.1 rồi nói chuyện WebSocket.
+ * Trước khi mở, ghi prefs GoLogin (orbita.js) để Orbita spoof UA/WebGL/screen/timezone ở tầng engine.
+ * Không dùng Google Chrome/Edge.
  */
 
 const { spawn, execFile } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
+const http = require('http');
+const net = require('net');
 const path = require('path');
+const orbita = require('./orbita');
+
 const IS_MAC = process.platform === 'darwin';
-// Trình duyệt nhân Chromium điều khiển qua CDP được. Orbita (GoLogin) là trình duyệt chống phát hiện.
-// Orbita có thể: (1) nằm trong thư mục tool (portable, bản cũ không khoá licence), (2) cài trong AppData.
-// Thư mục gốc tìm Orbita: repo khi chạy node, resources/ khi chạy exe đóng gói (orbita-browser nằm trong extraResources)
-const ROOT = appRoot();
-function appRoot() {
-  if (!__dirname.includes('.asar')) return path.join(__dirname, '..', '..'); // node: repo/orbita-browser/
-  return path.dirname(path.dirname(path.dirname(__dirname))); // .../resources/app.asar/src/engine → .../resources/
-}
-const ORBITA_DIRS = IS_MAC ? ['/Applications'] : [
-  ROOT, // <tool>/orbita-browser/chrome.exe — bản portable đi kèm
-  process.execPath && path.dirname(path.dirname(process.execPath)), // <installed>/orbita-browser/ cạnh exe setup
-  path.join(process.env.LOCALAPPDATA || '', 'OrbitaBrowser'), // cài riêng
-  process.env.PROGRAMFILES || '', process.env['PROGRAMFILES(X86)'] || '', process.env.LOCALAPPDATA || '',
-].filter(Boolean);
-const WIN_PATHS = [
-  { id: 'orbita', label: 'Orbita', rel: ['orbita-browser/chrome.exe', 'orbita.exe', 'Orbita/orbita.exe', 'orbita/orbita.exe', 'Programs/Orbita/orbita.exe'] },
-  { id: 'chrome', label: 'Google Chrome', rel: ['Google/Chrome/Application/chrome.exe'] },
-  { id: 'edge', label: 'Microsoft Edge', rel: ['Microsoft/Edge/Application/msedge.exe'] },
-  { id: 'chromium', label: 'Chromium', rel: ['Chromium/Application/chrome.exe'] },
-];
-const BROWSER_CANDIDATES = IS_MAC ? [
-  { id: 'orbita', label: 'Orbita', path: '/Applications/Orbita.app/Contents/MacOS/Orbita' },
-  { id: 'chrome', label: 'Google Chrome', path: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' },
-  { id: 'edge', label: 'Microsoft Edge', path: '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge' },
-  { id: 'chromium', label: 'Chromium', path: '/Applications/Chromium.app/Contents/MacOS/Chromium' },
-] : WIN_PATHS.flatMap(b => ORBITA_DIRS.flatMap(d => b.rel.map(r => ({ id: b.id, label: b.label, path: path.join(d, r) }))));
-// Tìm đường dẫn trình duyệt theo ID; không chỉ định thì lấy cái đầu tiên có sẵn
-function resolveBrowser(browserId) {
-  if (browserId === 'auto') browserId = null; // auto = lấy cái đầu tiên có sẵn
-  const wanted = BROWSER_CANDIDATES.find(b => b.id === browserId);
-  const found = BROWSER_CANDIDATES.find(b => (!browserId || b.id === browserId) && fs.existsSync(b.path));
-  if (found) return found;
-  const installed = BROWSER_CANDIDATES.filter(b => fs.existsSync(b.path));
-  throw new Error(wanted
-    ? `Không tìm thấy ${wanted.label} — cài ${wanted.label} hoặc chọn trình duyệt khác ở Cài đặt`
-    : `Không tìm thấy trình duyệt Chromium — cài Google Chrome, Microsoft Edge hoặc Orbita rồi mở lại app`
-    + (installed.length ? ` (đang có: ${[...new Set(installed.map(b => b.label))].join(', ')})` : ''));
-}
-const CHROME_PATH = IS_MAC ? BROWSER_CANDIDATES[0].path : BROWSER_CANDIDATES.find(b => b.id === 'chrome' && fs.existsSync(b.path))?.path || 'chrome.exe';
 // Windows không có "ẩn app" như Mac → đẩy cửa sổ ra ngoài màn hình (vẫn chạy JS bình thường, không bị thu nhỏ)
 const OFF = { left: -32000, top: -32000 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-// Ẩn/hiện cả app Chrome theo PID (như Cmd+H): không cửa sổ, không thu nhỏ xuống Dock, JS vẫn chạy (đã có cờ chống throttle)
+// Ẩn/hiện cả app Orbita theo PID (như Cmd+H): không cửa sổ, không thu nhỏ xuống Dock, JS vẫn chạy (đã có cờ chống throttle)
 const appProc = (pid, act, done) => execFile('osascript', ['-l', 'JavaScript', '-e',
   `ObjC.import('AppKit'); const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${pid}); app.${act}`], done);
 const appCall = (pid, act) => new Promise(r => appProc(pid, act, () => r()));
 // Chạy run loop thay vì delay(): app.hidden chỉ cập nhật khi run loop chạy
 const TICK = '$.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.25))';
-// Chrome ẩn/thu nhỏ: trang tải mới không chạy requestAnimationFrame + báo hidden → Muse (Next.js) không dựng xong, mất client chat.
+// Orbita ẩn/thu nhỏ: trang tải mới không chạy requestAnimationFrame + báo hidden → Muse (Next.js) không dựng xong, mất client chat.
 // Nạp trước mỗi trang: báo luôn "visible", rAF không chạy thì setTimeout 16ms thay.
 const VISIBLE_SHIM = `(() => {
   Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'visible', configurable: true });
@@ -73,21 +39,72 @@ const VISIBLE_SHIM = `(() => {
   window.cancelAnimationFrame = id => { const v = t.get(id); if (v) { caf(v[0]); clearTimeout(v[1]); t.delete(id); } };
 })();`;
 
+function resolveBrowser() {
+  const found = orbita.find();
+  return { id: 'orbita', label: 'Orbita', path: found.exe, dir: found.dir, version: found.version };
+}
+
+// Cổng trống trên localhost cho CDP (đóng listener ngay trước khi Orbita mở)
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function httpJson(url, timeout = 1500) {
+  return new Promise(resolve => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; resolve(v); } };
+    let req;
+    try {
+      req = http.get(url, res => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', d => { body += d; });
+        res.on('end', () => { try { finish(JSON.parse(body)); } catch { finish(null); } });
+      });
+    } catch {
+      return finish(null);
+    }
+    req.setTimeout(timeout, () => { req.destroy(); finish(null); });
+    req.on('error', () => finish(null));
+  });
+}
+
+// Chrome/Orbita tạo cả cây process con → Windows phải taskkill /T, không chỉ kill process chính
+function killTree(proc) {
+  if (!proc || proc.exitCode !== null || proc.killed) return;
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => {});
+    return;
+  }
+  try { proc.kill('SIGTERM'); } catch {}
+  setTimeout(() => { try { proc.kill('SIGKILL'); } catch {} }, 1500).unref();
+}
+
 class Chrome extends EventEmitter {
-  // proxy = { server: 'http://ip:port' | 'socks5://ip:port', username, password } — có user/pass thì trả lời đăng nhập proxy qua CDP Fetch
-  // resolveProxy = async () => proxy | null: hỏi lại mỗi lần mở Chrome (đổi proxy chỉ cần đóng Chrome, lần sau tự mở với proxy mới)
-  // browser = 'auto' | 'chrome' | 'orbita' | 'edge' | 'chromium' — trình duyệt nhân Chromium để điều khiển
-  constructor({ profileDir, url, chromePath = null, browser = 'auto', proxy = null, resolveProxy = null }) {
+  // proxy = { server: 'http://ip:port' | 'socks5://ip:port', host, username, password } — có user/pass thì trả lời đăng nhập proxy qua CDP Fetch
+  // resolveProxy = async () => proxy | null: hỏi lại mỗi lần mở Orbita (đổi proxy chỉ cần đóng Orbita, lần sau tự mở với proxy mới)
+  // profileName = tên tài khoản, ghi vào prefs GoLogin để profile có tên hiển thị
+  constructor({ profileDir, url, profileName = '', proxy = null, resolveProxy = null }) {
     super();
-    const resolved = chromePath ? { path: chromePath } : resolveBrowser(browser === 'auto' || !browser ? null : browser);
-    Object.assign(this, { profileDir, url, browser: resolved.label, chromePath: resolved.path, proxy, resolveProxy });
+    Object.assign(this, { profileDir, url, profileName, proxy, resolveProxy });
+    this.browser = 'Orbita';
     this.proc = null;
+    this.ws = null;
     this.sessionId = '';
     this.seq = 0;
     this.pending = new Map();
+    this.closing = false;
   }
 
-  // Sẵn sàng = Chrome chạy VÀ đang gắn vào 1 tab. Mac: đóng cửa sổ thì Chrome vẫn chạy nhưng mất tab.
+  // Sẵn sàng = Orbita chạy VÀ đang gắn vào 1 tab. Mac: đóng cửa sổ thì Orbita vẫn chạy nhưng mất tab.
   get running() {
     return Boolean(this.proc && this.sessionId);
   }
@@ -98,55 +115,122 @@ class Chrome extends EventEmitter {
   }
 
   async launch() {
-    if (this.proc) return this.attach();
-    if (!fs.existsSync(this.chromePath)) throw new Error(`Không tìm thấy ${this.browser || 'trình duyệt Chromium'} — cài Google Chrome, Microsoft Edge hoặc Orbita rồi chọn ở Cài đặt`);
+    if (this.proc && this.ws) return this.attach();
+    if (this.proc) await this.close();
+    const found = resolveBrowser();
     fs.mkdirSync(this.profileDir, { recursive: true });
     if (this.resolveProxy) this.proxy = await this.resolveProxy();
-    const proc = spawn(this.chromePath, [
+    const prep = await orbita.prepare(this.profileDir, {
+      id: path.basename(this.profileDir),
+      name: this.profileName,
+      proxyHost: this.proxy?.host || '',
+      version: found.version,
+    });
+    const port = await freePort();
+    const proc = spawn(found.path, [
       `--user-data-dir=${this.profileDir}`,
-      '--remote-debugging-pipe',
+      `--remote-debugging-port=${port}`,
+      '--remote-debugging-address=127.0.0.1',
+      '--remote-allow-origins=*',
       '--no-first-run',
       '--no-default-browser-check',
-      // Chrome thu nhỏ vẫn phải chạy JS bình thường để dò phiên Muse
+      '--disable-background-mode',
+      '--disable-crashpad',
+      `--lang=${prep.language}`,
+      '--disable-blink-features=AutomationControlled',
+      // Orbita thu nhỏ vẫn phải chạy JS bình thường để dò phiên Muse
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
       '--disable-backgrounding-occluded-windows',
-      ...(this.proxy ? [`--proxy-server=${this.proxy.server}`] : []),
+      ...(this.proxy ? [
+        '--webrtc-ip-handling-policy=disable_non_proxied_udp',
+        '--force-webrtc-ip-handling-policy',
+        `--proxy-server=${this.proxy.server}`,
+      ] : []),
       ...(IS_MAC ? [] : [`--window-position=${OFF.left},${OFF.top}`]), // mở sẵn ngoài màn hình, không nháy
-      'about:blank' // mở trang trắng, gắn VISIBLE_SHIM rồi mới vào Muse
-    ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
-    this.proc = proc;
-    let buf = '';
-    proc.stdio[4].on('data', chunk => {
-      buf += chunk.toString('utf8');
-      let i;
-      while ((i = buf.indexOf('\0')) >= 0) {
-        const msg = JSON.parse(buf.slice(0, i));
-        buf = buf.slice(i + 1);
-        // Tab Muse bị đóng → bỏ phiên tab, lần gọi sau start() gắn lại
-        if (msg.method === 'Target.detachedFromTarget' && msg.params.sessionId === this.sessionId) this.sessionId = '';
-        if (msg.method?.startsWith('Fetch.')) this.onFetch(msg);
-        const p = this.pending.get(msg.id);
-        if (!p) continue;
-        this.pending.delete(msg.id);
-        msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
-      }
+      'about:blank', // mở trang trắng, gắn VISIBLE_SHIM rồi mới vào Muse
+    ], {
+      cwd: found.dir,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, TZ: prep.timezone },
     });
-    proc.stdio[3].on('error', () => {});
+    this.proc = proc;
     proc.once('exit', () => this.onExit(proc));
 
     try {
+      await this.connect(await this.waitCdp(port, proc));
       // Proxy có mật khẩu: bắt yêu cầu đăng nhập proxy ở cấp trình duyệt (mọi tab) rồi trả user/pass
       if (this.proxy?.username) await this.cmd('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: '*' }] });
       await this.attach();
-      await this.hide(); // mở xong ẩn ngay; cần đăng nhập thì show()
-      // Chrome mới mở đôi khi tự hiện lại ~1–2s sau (dựng cửa sổ đầu) → canh 10s, hiện lại thì ẩn lại; show() dừng canh
+      await this.hide().catch(() => {}); // mở xong ẩn ngay; cần đăng nhập thì show()
+      // Orbita mới mở đôi khi tự hiện lại ~1–2s sau (dựng cửa sổ đầu) → canh 10s, hiện lại thì ẩn lại; show() dừng canh
       if (IS_MAC) this.guard = appProc(proc.pid, `hide; for (let i = 0; i < 40; i++) { ${TICK}; if (!app.hidden) app.hide; }`, () => {});
       await this.cmd('Page.navigate', { url: this.url }, this.sessionId);
     } catch (e) {
       await this.close();
       throw e;
     }
+  }
+
+  // Chờ Orbita mở cổng CDP; Orbita thoát sớm (profile bị khoá, thiếu file...) → báo ngay
+  async waitCdp(port, proc) {
+    const deadline = Date.now() + 30e3;
+    while (Date.now() < deadline) {
+      if (proc.exitCode !== null) throw new Error(`Orbita thoát sớm (mã ${proc.exitCode}) — kiểm tra profile hoặc thử đóng Orbita đang chạy`);
+      const info = await httpJson(`http://127.0.0.1:${port}/json/version`);
+      if (info?.webSocketDebuggerUrl) return info.webSocketDebuggerUrl;
+      await sleep(250);
+    }
+    throw new Error('Orbita không mở cổng CDP sau 30s');
+  }
+
+  connect(url) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let ws;
+      try { ws = new WebSocket(url); } catch (e) { return reject(e); }
+      const timer = setTimeout(() => fail(new Error('Không kết nối được CDP của Orbita (quá 10s)')), 10e3);
+      const fail = e => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch {}
+        reject(e);
+      };
+      ws.addEventListener('open', () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.ws = ws;
+        ws.addEventListener('message', ev => this.onMessage(ev));
+        ws.addEventListener('close', () => this.onWsClose(ws));
+        ws.addEventListener('error', () => {}); // close sẽ theo sau
+        resolve();
+      });
+      ws.addEventListener('error', () => fail(new Error('Không kết nối được CDP của Orbita')));
+    });
+  }
+
+  onMessage(ev) {
+    let msg;
+    try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : Buffer.from(ev.data).toString('utf8')); } catch { return; }
+    // Tab Muse bị đóng → bỏ phiên tab, lần gọi sau start() gắn lại
+    if (msg.method === 'Target.detachedFromTarget' && msg.params?.sessionId === this.sessionId) this.sessionId = '';
+    if (msg.method?.startsWith('Fetch.')) this.onFetch(msg);
+    const p = msg.id != null && this.pending.get(msg.id);
+    if (!p) return;
+    this.pending.delete(msg.id);
+    msg.error ? p.reject(new Error(msg.error.message)) : p.resolve(msg.result);
+  }
+
+  onWsClose(ws) {
+    if (this.ws !== ws) return;
+    this.ws = null;
+    this.sessionId = '';
+    for (const p of this.pending.values()) p.reject(new Error('Orbita đã đóng'));
+    this.pending.clear();
+    if (!this.closing && this.proc) killTree(this.proc);
   }
 
   // Gắn vào tab muse.ai (hoặc tab đầu tiên); không còn tab nào → mở tab mới
@@ -179,7 +263,8 @@ class Chrome extends EventEmitter {
     if (this.proc !== proc) return;
     this.proc = null;
     this.sessionId = '';
-    for (const p of this.pending.values()) p.reject(new Error('Chrome đã đóng'));
+    this.ws = null;
+    for (const p of this.pending.values()) p.reject(new Error('Orbita đã đóng'));
     this.pending.clear();
     this.emit('exit');
   }
@@ -187,27 +272,27 @@ class Chrome extends EventEmitter {
   // Lệnh CDP; sessionId = lệnh cho tab Muse, không có = lệnh cho cả trình duyệt
   // Quá timeoutMs không trả lời (trang treo) → lỗi, không chờ mãi
   cmd(method, params = {}, sessionId, timeoutMs = 60e3) {
-    if (!this.proc) return Promise.reject(new Error('Chrome đã đóng'));
+    if (!this.ws || this.ws.readyState !== 1) return Promise.reject(new Error('Orbita đã đóng'));
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`Chrome không trả lời ${method} (quá ${timeoutMs / 1000}s)`));
+        reject(new Error(`Orbita không trả lời ${method} (quá ${timeoutMs / 1000}s)`));
       }, timeoutMs);
       const done = f => v => { clearTimeout(timer); f(v); };
       this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
-      this.proc.stdio[3].write(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }) + '\0');
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }
 
   async evaluate(expression, timeoutMs) {
-    if (this.proc && !this.sessionId) throw new Error('Chrome mất tab Muse');
+    if (this.ws && !this.sessionId) throw new Error('Orbita mất tab Muse');
     const r = await this.cmd('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, this.sessionId, timeoutMs);
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
   }
 
-  // Về cửa sổ thường rồi mới đặt vị trí (Chrome không cho đổi vị trí khi đang thu nhỏ/phóng to)
+  // Về cửa sổ thường rồi mới đặt vị trí (Chromium không cho đổi vị trí khi đang thu nhỏ/phóng to)
   async setWindow(bounds) {
     const { windowId } = await this.cmd('Browser.getWindowForTarget', { targetId: this.targetId });
     await this.cmd('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
@@ -219,10 +304,10 @@ class Chrome extends EventEmitter {
     if (IS_MAC) await appCall(this.proc.pid, 'unhide');
     await this.setWindow(IS_MAC ? null : { left: 80, top: 40, width: 1200, height: 860 });
     await this.cmd('Target.activateTarget', { targetId: this.targetId });
-    if (IS_MAC) await appCall(this.proc.pid, 'activateWithOptions(2)'); // 2 = bỏ qua app khác, đưa Chrome lên trước
+    if (IS_MAC) await appCall(this.proc.pid, 'activateWithOptions(2)'); // 2 = bỏ qua app khác, đưa Orbita lên trước
   }
 
-  // Mac: Chrome vừa mở chưa khởi động xong thì lệnh hide bị bỏ qua → thử lại tới khi ẩn được (tối đa ~10s)
+  // Mac: Orbita vừa mở chưa khởi động xong thì lệnh hide bị bỏ qua → thử lại tới khi ẩn được (tối đa ~10s)
   hide() {
     if (!this.proc) return Promise.resolve();
     if (!IS_MAC) return this.setWindow(OFF);
@@ -236,13 +321,23 @@ class Chrome extends EventEmitter {
 
   async close() {
     const proc = this.proc;
-    if (!proc) return;
-    const exited = new Promise(r => proc.once('exit', r));
-    this.cmd('Browser.close').catch(() => {});
-    const timer = setTimeout(() => proc.kill(), 3000);
-    await exited;
-    clearTimeout(timer);
+    this.closing = true;
+    try {
+      if (this.ws) await this.cmd('Browser.close').catch(() => {});
+      if (!proc) return;
+      const exited = new Promise(r => proc.exitCode !== null ? r() : proc.once('exit', r));
+      const timer = setTimeout(() => killTree(proc), 3000);
+      await Promise.race([exited, sleep(8000)]);
+      clearTimeout(timer);
+      killTree(proc);
+    } finally {
+      if (this.proc === proc) this.proc = null;
+      this.sessionId = '';
+      try { this.ws?.close(); } catch {}
+      this.ws = null;
+      this.closing = false;
+    }
   }
 }
 
-module.exports = { Chrome, CHROME_PATH, BROWSER_CANDIDATES, resolveBrowser };
+module.exports = { Chrome, resolveBrowser };

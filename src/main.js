@@ -1,6 +1,6 @@
 /**
  * MUSE STUDIO PRO - Main Process (Electron for Mac)
- * Điều khiển Main Studio Window, Chrome chạy Muse (CDP) & CRM Server.
+ * Điều khiển Main Studio Window, Orbita chạy Muse (CDP) & CRM Server.
  */
 
 const { app, BrowserWindow, ipcMain, shell, dialog, powerSaveBlocker } = require('electron');
@@ -13,7 +13,7 @@ const { scrapeLadiPage } = require('./engine/ladi-crawler');
 const { generateScriptsFromProduct } = require('./engine/product-ai');
 const configManager = require('./engine/config-manager');
 const TaskStore = require('./engine/task-store');
-const { Chrome, resolveBrowser, BROWSER_CANDIDATES } = require('./engine/chrome');
+const { Chrome, resolveBrowser } = require('./engine/chrome');
 const { MusePage } = require('./engine/muse-page');
 const { ensureLogin } = require('./engine/muse-runner');
 const { AccountStore } = require('./engine/accounts');
@@ -74,11 +74,17 @@ function createMainWindow() {
   });
 }
 
-// Muse chạy trong Google Chrome thật (profile riêng từng tài khoản), điều khiển qua CDP. Mở lười khi cần.
+// Muse chạy trong Orbita (profile riêng từng tài khoản, fingerprint GoLogin), điều khiển qua CDP. Mở lười khi cần.
 function pageFor(id) {
-  // Tài khoản không còn (vừa xoá) → trang "đã xoá": mọi lệnh báo lỗi, không mở Chrome
-  if (!accountStore.get(id)) return Object.assign(new MusePage(null), { removed: true });
-  if (!pages.has(id)) pages.set(id, new MusePage(new Chrome({ profileDir: path.join(app.getPath('userData'), 'profiles', id), url: 'https://muse.ai', browser: configManager.get().browser || 'auto', resolveProxy: () => proxyFor(id) })));
+  // Tài khoản không còn (vừa xoá) → trang "đã xoá": mọi lệnh báo lỗi, không mở Orbita
+  const acc = accountStore.get(id);
+  if (!acc) return Object.assign(new MusePage(null), { removed: true });
+  if (!pages.has(id)) pages.set(id, new MusePage(new Chrome({
+    profileDir: path.join(app.getPath('userData'), 'profiles', id),
+    url: 'https://muse.ai',
+    profileName: acc.name,
+    resolveProxy: () => proxyFor(id),
+  })));
   return pages.get(id);
 }
 
@@ -176,7 +182,7 @@ function loginAccount(id) {
       if (ok) { await pageFor(id).hide().catch(() => {}); await pool.refreshQuota(id); pool.pump(); }
       return ok;
     } catch (e) {
-      console.warn('[Main] Chrome lỗi:', e.message);
+      console.warn('[Main] Orbita lỗi:', e.message);
       if (accountStore.get(id)) accountStore.update(id, { loggedIn: false });
       return false;
     } finally {
@@ -687,7 +693,7 @@ ipcMain.handle('trash-files', async (_event, paths = []) => {
   return n;
 });
 // Cài đặt chung (user_config.json)
-const SETTING_KEYS = ['outputDir', 'maxAttempts', 'imageTimeoutMin', 'videoTimeoutMin', 'browser'];
+const SETTING_KEYS = ['outputDir', 'maxAttempts', 'imageTimeoutMin', 'videoTimeoutMin'];
 ipcMain.handle('get-settings', () => {
   const raw = configManager.get();
   const present = Object.fromEntries(SETTING_KEYS.filter(k => raw[k] != null).map(k => [k, raw[k]]));
@@ -701,18 +707,9 @@ ipcMain.handle('select-folder', async () => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory', 'promptToCreate'], defaultPath: outDir(), title: 'Chọn thư mục lưu video' });
   return r.canceled ? null : r.filePaths[0];
 });
-// Trình duyệt: liệt kê cái đã cài + tên cái đang dùng (cho Cài đặt chọn)
-ipcMain.handle('list-browsers', () => {
-  const seen = new Map();
-  for (const b of BROWSER_CANDIDATES) {
-    if (!fs.existsSync(b.path) || seen.has(b.id)) continue;
-    seen.set(b.id, { id: b.id, label: b.label, path: b.path });
-  }
-  return [...seen.values()];
-});
+// Orbita kèm app (không dùng Chrome/Edge): đường dẫn + version cho màn Cài đặt
 ipcMain.handle('get-browser', () => {
-  const wanted = configManager.get().browser || 'auto';
-  try { return { id: wanted, ...resolveBrowser(wanted === 'auto' ? null : wanted) }; } catch (e) { return { id: wanted, error: e.message }; }
+  try { return resolveBrowser(); } catch (e) { return { id: 'orbita', label: 'Orbita', error: e.message }; }
 });
 
 ipcMain.handle('get-library-videos', async () => {

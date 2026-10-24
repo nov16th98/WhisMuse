@@ -13,9 +13,11 @@ HAOHAO_REBUILD/
     ├── main.js           # main process
     ├── preload.js        # bridge ipc → window.electronAPI
     ├── package.json      # edition=customer → ẩn tab API, không mở cổng 48900
-    ├── engine/           # 15 module: chrome, muse-page, muse-runner, pool, proxy,
-    │                     #   accounts, facebook-poster, crm-server, ladi-crawler,
-    │                     #   product-ai, merge, scheduler, task-store, studio-store, config-manager
+    ├── engine/           # chrome (Orbita + CDP), orbita (prefs GoLogin), muse-page,
+    │                     #   muse-runner, pool, proxy, accounts, facebook-poster, crm-server,
+    │                     #   ladi-crawler, product-ai, merge, scheduler, task-store,
+    │                     #   studio-store, config-manager
+    │                     #   templates/gologin_fp_template.json
     └── ui/               # index.html, app.css, 10 module js, assets/icon + fox.png
 ```
 
@@ -37,10 +39,22 @@ Lệnh `electron` trong `node_modules/.bin` không chạy trực tiếp được
 - `tab-api` ẩn đúng theo edition `customer`
 - `app.css` nạp đủ 371 rules, cả 10 module js đều chạy
 - IPC roundtrip ngon: `listTasks`, `getSettings`, `listAccounts`, `getStudio`,
-  `listLibrary`, `getAppConfig`, `getUserConfig`, `queueLoad`, `listBrowsers`
+  `listLibrary`, `getAppConfig`, `getUserConfig`, `queueLoad`, `getBrowser`
 - Studio layout: compose 320px · queue 440px · detail 340px
 - `CONSOLE/PAGE ERRORS: NONE` (kiểm tra bằng Electron + CDP, userData tạm)
 
-Engine `engine/chrome.js` tự dò Orbita (kèm trong tool), Google Chrome, Microsoft
-Edge và Chromium để điều khiển Muse qua CDP; chọn trình duyệt ở Cài đặt. Máy build
-này không cài Chrome nên danh sách chỉ có Orbita + Edge — vẫn chạy bình thường.
+## Trình duyệt: Orbita 135 (không dùng Chrome/Edge)
+
+App chỉ điều khiển `orbita-browser/chrome.exe` kèm trong tool (hoặc bản cài
+`%LOCALAPPDATA%/OrbitaBrowser`). Orbita 135 không hỗ trợ `--remote-debugging-pipe`
+nên `engine/chrome.js` mở `--remote-debugging-port` trên `127.0.0.1` rồi nói
+chuyện CDP qua WebSocket.
+
+Trước mỗi lần mở profile, `engine/orbita.js` ghi khối `gologin` vào
+`Default/Preferences` (và `orbita.config`) theo cơ chế GoLogin/TTManager:
+fingerprint cố định trong `orbita-fp.json`, UA/UA-CH, WebGL, screen/DPR, số core,
+RAM, ngôn ngữ + timezone theo IP proxy (ipinfo), canvas/audio/clientRects noise,
+WebRTC và geolocation. Orbita spoof ở tầng engine, không inject JS.
+
+Orbita 152+ đòi profile token GoLogin (chỉ chạy online) → app chặn và báo dùng
+bản 135. `package.json` đóng gói sẵn `orbita-browser` vào `extraResources`.
