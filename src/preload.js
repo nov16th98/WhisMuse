@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveAccountSettings: (patch) => ipcRenderer.invoke('accounts-settings', patch),
   checkQuota: (id) => ipcRenderer.invoke('accounts-check-quota', id),
   checkProxies: () => ipcRenderer.invoke('proxies-check'),
+  pickProxyFor: (id) => ipcRenderer.invoke('proxy-pick'),
   checkLogins: () => ipcRenderer.invoke('accounts-check-login'),
   listLibrary: () => ipcRenderer.invoke('list-library'),
   trashFiles: (paths) => ipcRenderer.invoke('trash-files', paths),

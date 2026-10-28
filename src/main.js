@@ -18,6 +18,7 @@ const { MusePage } = require('./engine/muse-page');
 const { ensureLogin } = require('./engine/muse-runner');
 const { AccountStore } = require('./engine/accounts');
 const { parseProxy, parseList, checkProxy, pickProxy } = require('./engine/proxy');
+const { chromeProxy } = require('./engine/socks-relay');
 const { Pool } = require('./engine/pool');
 const { StudioStore } = require('./engine/studio-store');
 const merger = require('./engine/merge');
@@ -91,6 +92,8 @@ function pageFor(id) {
 // Kho proxy dự phòng: tắt công tắc thì coi như kho trống
 const poolText = () => (accountStore.settings.usePool ? accountStore.settings.proxies : '');
 const poolScheme = () => (accountStore.settings.usePool ? accountStore.settings.proxyType || 'auto' : 'auto');
+// Danh sách proxy đã lưu (bảng kho + kiểm tra) luôn đọc từ settings — công tắc chỉ quyết định có tự lấy proxy hay không
+const savedProxies = () => parseList(accountStore.settings.proxies, accountStore.settings.proxyType || 'auto');
 // PROXY — kết quả kiểm tra gần nhất: dòng proxy → { ok, ms, error, checkedAt }
 const proxyHealth = new Map();
 const deadProxies = () => new Set([...proxyHealth].filter(([, h]) => !h.ok).map(([line]) => line));
@@ -104,7 +107,7 @@ async function proxyFor(id) {
     const { proxy, auto } = pickProxy(acc, accountStore.list(), poolText(), deadProxies(), poolScheme());
     if (!proxy) return null;
     const h = await testProxy(proxy);
-    if (h.ok) return proxy;
+    if (h.ok) return chromeProxy(proxy); // socks5 có mật khẩu → Chrome dùng qua relay nội bộ
     if (acc.proxy) throw new Error(`Proxy ${proxy.host}:${proxy.port} của ${acc.name} không dùng được: ${h.error}`);
   }
 }
@@ -139,7 +142,7 @@ function accountsView() {
     return { label: p.error ? '' : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null };
   };
   const accounts = accountStore.list().map(a => ({ ...a, pausedUntil: pausedUntil(a, settings, now), proxyNow: proxyNow(a.id), proxyFixed: proxyFixed(a) }));
-  const proxies = parseList(poolText(), poolScheme()).map(p => ({ line: p.line, label: p.error ? p.line : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null, scheme: p.scheme }));
+  const proxies = savedProxies().map(p => ({ line: p.line, label: p.error ? p.line : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null, scheme: p.scheme }));
   return { accounts, settings, running, proxies, blocked: blockedReason(), now };
 }
 
@@ -383,13 +386,36 @@ ipcMain.handle('accounts-settings', (_event, patch) => {
   return s;
 });
 ipcMain.handle('proxies-check', async () => {
-  // kho dự phòng + proxy riêng của từng tài khoản
-  const own = accountStore.list().filter(a => a.proxy && a.proxy !== 'none').map(a => parseProxy(a.proxy, poolScheme())).filter(p => !p.error);
-  await Promise.all([...new Map([...parseList(poolText(), poolScheme()), ...own].map(p => [p.line, p])).values()].map(testProxy));
+  // kho proxy + proxy riêng của từng tài khoản (luôn kiểm tra cả danh sách đã lưu, kể cả khi công tắc kho đang tắt)
+  const scheme = accountStore.settings.proxyType || 'auto';
+  const own = accountStore.list().filter(a => a.proxy && a.proxy !== 'none').map(a => parseProxy(a.proxy, scheme)).filter(p => !p.error);
+  const all = [...new Map([...savedProxies(), ...own].map(p => [p.line, p])).values()];
+  const good = all.filter(p => !p.error);
+  if (good.length) await Promise.all(good.map(testProxy));
   reapplyProxies();
   pump();
-  return accountsView();
+  const alive = good.filter(p => proxyHealth.get(p.line)?.ok).length;
+  return { ...accountsView(), proxyCheck: { total: all.length, alive, dead: good.length - alive, invalid: all.length - good.length } };
 });
+// Lấy nhanh 1 proxy còn sống, ít tài khoản dùng nhất từ danh sách → gán thẳng vào ô Proxy của tài khoản
+ipcMain.handle('proxy-pick', async (_event, id) => {
+  const acc = accountStore.get(id);
+  if (!acc) return { ok: false, error: 'Không có tài khoản này' };
+  const scheme = accountStore.settings.proxyType || 'auto';
+  const list = savedProxies().filter(p => !p.error);
+  if (!list.length) return { ok: false, error: 'Danh sách proxy trống — dán proxy vào ô "Danh sách proxy" trước.' };
+  const unknown = list.filter(p => !proxyHealth.has(p.line));
+  if (unknown.length) await Promise.all(unknown.map(testProxy));
+  let proxy = null;
+  try { proxy = pickProxy({ ...acc, proxy: '' }, accountStore.list(), accountStore.settings.proxies, deadProxies(), scheme).proxy; }
+  catch (e) { return { ok: false, error: e.message }; }
+  if (!proxy) return { ok: false, error: 'Không có proxy nào dùng được trong danh sách.' };
+  accountStore.update(id, { proxy: proxy.line });
+  reapplyProxies();
+  pump();
+  return { ok: true, proxy: proxy.host + ':' + proxy.port, view: accountsView() };
+});
+
 ipcMain.handle('accounts-check-quota', async (_event, id) => {
   const ids = id ? [id] : accountStore.list().filter(a => a.enabled && a.loggedIn).map(a => a.id);
   await Promise.all(ids.map(i => pool.refreshQuota(i)));

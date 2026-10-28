@@ -18,7 +18,6 @@ function parseProxy(line, forceScheme = '') {
   const [host, port] = [m[4], Number(m[5])];
   const username = m[2] ?? m[6] ?? '', password = m[3] ?? m[7] ?? '';
   if (!port || port > 65535) return { line: raw, error: 'Sai cổng' };
-  if (scheme === 'socks5' && username) return { line: raw, error: 'Chrome không dùng được socks5 có mật khẩu — đổi sang http' };
   return { line: raw, scheme, host, port, username, password, server: `${scheme}://${host}:${port}` };
 }
 
@@ -32,27 +31,48 @@ function checkProxy(p, { target = 'muse.ai', port = 443, timeoutMs = 8000 } = {}
   return new Promise(resolve => {
     const sock = net.connect(p.port, p.host);
     let buf = Buffer.alloc(0), step = 0;
-    const done = (ok, error = '') => { sock.destroy(); resolve({ ok, ms: Date.now() - t0, error }); };
+    // settled: proxy đóng kết nối / trả rác cũng phải kết luận, không để promise treo (nút Kiểm tra bị khoá mãi)
+    let settled = false;
+    const done = (ok, error = '') => { if (settled) return; settled = true; sock.destroy(); resolve({ ok, ms: Date.now() - t0, error }); };
     sock.setTimeout(timeoutMs, () => done(false, 'Quá thời gian'));
     sock.on('error', e => done(false, e.code === 'ECONNREFUSED' ? 'Không kết nối được' : e.message));
+    sock.on('close', () => done(false, 'Proxy đóng kết nối'));
+    // Bắt tay SOCKS5: gửi CONNECT tới đích, có user/pass thì đàm phán thêm 1 bước
+    const sendConnect = () => {
+      step = 2;
+      buf = Buffer.alloc(0);
+      const h = Buffer.from(target);
+      sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, h.length]), h, Buffer.from([port >> 8, port & 255])]));
+    };
     sock.on('connect', () => {
-      if (p.scheme === 'socks5') return sock.write(Buffer.from([5, 1, 0]));
-      const auth = p.username ? `Proxy-Authorization: Basic ${Buffer.from(`${p.username}:${p.password}`).toString('base64')}\r\n` : '';
-      sock.write(`CONNECT ${target}:${port} HTTP/1.1\r\nHost: ${target}:${port}\r\n${auth}\r\n`);
+      if (p.scheme === 'socks5') return sock.write(Buffer.from(p.username ? [5, 2, 0, 2] : [5, 1, 0]));
+      const auth = p.username ? 'Proxy-Authorization: Basic ' + Buffer.from(p.username + ':' + p.password).toString('base64') + '\r\n' : '';
+      sock.write('CONNECT ' + target + ':' + port + ' HTTP/1.1\r\nHost: ' + target + ':' + port + '\r\n' + auth + '\r\n');
     });
     sock.on('data', d => {
       buf = Buffer.concat([buf, d]);
       if (p.scheme !== 'socks5') {
         const code = Number((/^HTTP\/1\.[01] (\d{3})/.exec(buf.toString('latin1')) || [])[1]);
         if (!code) return;
-        return done(code === 200, code === 200 ? '' : code === 407 ? 'Sai user/pass' : `Proxy trả ${code}`);
+        return done(code === 200, code === 200 ? '' : code === 407 ? 'Sai user/pass' : 'Proxy trả ' + code);
       }
-      if (step === 0 && buf.length >= 2) {
-        if (buf[0] !== 5 || buf[1] !== 0) return done(false, 'socks5 đòi đăng nhập');
-        step = 1; buf = Buffer.alloc(0);
-        const h = Buffer.from(target);
-        sock.write(Buffer.concat([Buffer.from([5, 1, 0, 3, h.length]), h, Buffer.from([port >> 8, port & 255])]));
-      } else if (step === 1 && buf.length >= 2) done(buf[1] === 0, buf[1] === 0 ? '' : `socks5 lỗi ${buf[1]}`);
+      if (step === 0) {
+        if (buf.length < 2) return;
+        if (buf[0] !== 5) return done(false, 'Không phải SOCKS5');
+        if (buf[1] === 2) {
+          const u = Buffer.from(p.username || ''), w = Buffer.from(p.password || '');
+          buf = Buffer.alloc(0); step = 1;
+          return sock.write(Buffer.concat([Buffer.from([1, u.length]), u, Buffer.from([w.length]), w]));
+        }
+        if (buf[1] !== 0) return done(false, 'socks5 đòi đăng nhập');
+        return sendConnect();
+      }
+      if (step === 1) {
+        if (buf.length < 2) return;
+        if (buf[1] !== 0) return done(false, 'Sai user/pass');
+        return sendConnect();
+      }
+      if (step === 2 && buf.length >= 2) done(buf[1] === 0, buf[1] === 0 ? '' : 'socks5 lỗi ' + buf[1]);
     });
   });
 }

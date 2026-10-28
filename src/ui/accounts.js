@@ -73,6 +73,7 @@
           <input class="input mono" data-f="proxy" list="acc-proxy-pool" value="${escapeHtml(val)}" placeholder="${escapeHtml(ph)}" spellcheck="false" autocomplete="off"
             title="Proxy riêng của tài khoản này — đổi thì trình duyệt (nếu đang rảnh) mở lại với proxy mới">
           <button class="btn-ghost btn-sm" data-act="proxy-check">Kiểm tra</button>
+          <button class="btn-ghost btn-sm" data-act="proxy-pick"${pool.length ? '' : ' disabled'} title="Tự lấy 1 proxy còn sống, ít tài khoản dùng nhất trong danh sách">Lấy từ kho</button>
           <span class="small">${chip(tone, text)}${a.proxyNow ? ` <span class="muted">· đang qua ${escapeHtml(a.proxyNow)}</span>` : ''}</span>
         </div>`;
   }
@@ -89,7 +90,7 @@
     const box = $('acc-proxy-list');
     if (!box) return;
     const rows = view.proxies || [];
-    if (!rows.length) { box.innerHTML = '<div class="small muted" style="padding:10px 12px">Chưa có proxy nào trong kho.</div>'; return; }
+    if (!rows.length) { box.innerHTML = '<div class="small muted" style="padding:10px 12px">Chưa có proxy nào trong kho — dán danh sách proxy ở ô phía trên.</div>'; return; }
     box.innerHTML = `<table><thead><tr><th>Proxy</th><th>Loại</th><th>Trạng thái</th><th>Đang dùng</th><th></th></tr></thead><tbody>${rows.map(p => {
       const h = p.health, users = view.accounts.filter(a => proxyOf(a) === p.line).map(a => escapeHtml(a.name)).join(', ');
       const [tone, text] = p.error ? ['danger', p.error] : !h ? ['muted', 'chưa kiểm tra'] : h.ok ? ['ok', `sống · ${h.ms}ms`] : ['danger', `chết · ${h.error}`];
@@ -166,6 +167,15 @@
     const id = btn.closest('[data-id]').dataset.id;
     const acc = view.accounts.find(a => a.id === id);
     const act = btn.dataset.act;
+    if (act === 'proxy-pick') {
+      btn.disabled = true;
+      try {
+        const r = await api.pickProxyFor(id);
+        if (!r?.ok) return toast(r?.error || 'Không lấy được proxy.', 'danger');
+        toast('Đã lấy proxy ' + r.proxy + ' cho ' + acc.name + '.', 'ok');
+        render(r.view);
+      } finally { btn.disabled = false; }
+    }
     if (act === 'proxy-check') {
       btn.disabled = true;
       await api.updateAccount(id, { proxy: btn.parentElement.querySelector('[data-f="proxy"]').value.trim() }); // vừa gõ chưa rời ô thì lưu trước
@@ -210,7 +220,11 @@
   $('acc-check-quota').addEventListener('click', e => busyBtn(e.currentTarget, () => api.checkQuota()));
   $('acc-proxy-check').addEventListener('click', e => busyBtn(e.currentTarget, async () => {
     await saveSettings({ proxies: accProxies.value, ...(accProxyType ? { proxyType: accProxyType.value } : {}) }); // vừa gõ chưa rời ô thì lưu trước
-    return api.checkProxies();
+    const v = await api.checkProxies();
+    const c = v?.proxyCheck;
+    if (!c || !c.total) toast('Chưa có proxy nào để kiểm tra — dán proxy vào ô "Danh sách proxy" rồi bấm lại.', 'warn');
+    else toast('Đã kiểm tra ' + c.checked + '/' + c.total + ' proxy: ' + c.alive + ' sống, ' + c.dead + ' chết' + (c.invalid ? ', ' + c.invalid + ' sai định dạng' : '') + '.', c.alive ? 'ok' : 'danger');
+    return v;
   }));
   // Bảng proxy: Gán vào tài khoản / Xoá khỏi kho
   $('acc-proxy-list').addEventListener('click', async e => {
