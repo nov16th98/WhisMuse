@@ -23,7 +23,7 @@
       </details>
       <span id="top-blocked" class="st-chip" data-tone="warn" hidden><span class="st-dot"></span><span></span></span>
       <button id="btn-resume" class="btn-ghost btn-sm" title="Chạy tiếp các task đang chờ">Chạy tiếp</button>
-      <button id="btn-stop-all" class="btn-danger btn-sm" title="Huỷ mọi task đang chờ và đang chạy">Dừng tất cả</button>
+      <button id="btn-stop-all" class="btn-ghost btn-sm" title="Huỷ mọi task đang chờ và đang chạy">Dừng tất cả</button>
       <button id="btn-open-finder" class="btn-ghost btn-sm" title="Mở thư mục lưu">Thư mục</button>
       <button id="btn-theme" class="btn-ghost btn-sm" title="Đổi giao diện Sáng / Tối">🌙</button>
     </div>
@@ -32,7 +32,6 @@
   <div class="app-shell">
     <aside class="sidebar-nav">
       <div class="brand-block">
-        <div class="brand-logo-hex"><img src="assets/fox.png" alt="WhisMuse"></div>
         <div>
           <div class="brand-title">WhisMuse</div>
           <div class="brand-badge">Desktop</div>
@@ -136,7 +135,7 @@
             <div class="sq-foot">
               <button class="btn-ghost btn-sm" data-bulk="run">Chạy</button>
               <button class="btn-ghost btn-sm" data-bulk="stop">Dừng</button>
-              <button class="btn-danger btn-sm" data-bulk="remove">Xoá</button>
+              <button class="btn-ghost btn-sm" data-bulk="remove">Xoá</button>
               <button class="btn-ghost btn-sm" data-bulk="retry-failed">Chạy lại lỗi</button>
               <button class="btn-ghost btn-sm" data-bulk="merge">Ghép video</button>
             </div>
@@ -286,7 +285,7 @@
               <div>
                 <span class="label">Nhạc nền</span>
                 <div class="row"><label class="check" title="Video xong thì bốc ngẫu nhiên 1 bài trong thư mục Nhạc nền, lót nhỏ dưới giọng đọc. Giữ cả bản không nhạc."><input type="checkbox" id="param-music"> Ghép nhạc</label>
-                <button type="button" id="btn-music-folder" class="btn-ghost btn-sm" title="Mở thư mục nhạc nền">Thư mục</button></div>
+                <button type="button" id="btn-music-folder" class="btn-ghost btn-icon" title="Mở thư mục nhạc nền" aria-label="Mở thư mục nhạc nền">📁</button></div>
               </div>
               <div>
                 <label class="label" for="param-copies">Số bản / video</label>
@@ -429,6 +428,9 @@
             <p class="stage-subtitle">Mỗi tài khoản 1 trình duyệt riêng, chạy song song. Đăng nhập 1 lần, app nhớ phiên.</p>
           </div>
           <div class="row">
+            <button id="acc-cred-import" class="btn-ghost btn-sm" title="Nhập danh sách email|mã 2FA TOTP — app tự lấy mã trong hộp thư fviainboxes rồi đăng nhập Muse">Nhập tài khoản</button>
+            <button id="acc-import" class="btn-ghost btn-sm" title="Nhập tài khoản + phiên đăng nhập + proxy từ file xuất ở máy khác">Nhập profile</button>
+            <button id="acc-export" class="btn-ghost btn-sm" title="Xuất toàn bộ tài khoản kèm phiên đăng nhập và proxy để mang sang máy khác">Xuất profile</button>
             <button id="acc-check-login" class="btn-ghost btn-sm">Kiểm tra phiên</button>
             <button id="acc-check-quota" class="btn-ghost btn-sm">Kiểm tra hạn mức</button>
             <button id="acc-add" class="btn btn-sm">+ Thêm tài khoản</button>
@@ -454,7 +456,7 @@
           <label class="switch"><input type="checkbox" id="acc-keep"><span></span>Hết hạn mức &amp; token vẫn tạo tiếp (chậm hơn)</label>
           <label class="switch"><input type="checkbox" id="acc-pool"><span></span>Kho proxy dự phòng — tài khoản để trống ô Proxy tự lấy 1 cái ở đây, proxy chết tự chuyển cái khác</label>
           <div id="acc-proxy-box" class="acc-proxy">
-            <div class="row" style="gap:8px;align-items:end">
+            <div class="row" style="gap:8px;align-items:flex-start">
               <div><label class="label" for="acc-proxy-type">Loại proxy</label>
                 <select id="acc-proxy-type" class="select" title="Dán nguyên dòng kèm http:// hay socks5:// thì chọn Tự động">
                   <option value="auto">Tự động (theo dòng dán)</option><option value="http">HTTP</option><option value="https">HTTPS</option><option value="socks5">SOCKS5</option>
@@ -462,8 +464,6 @@
               <div class="grow"><label class="label" for="acc-proxies">Danh sách proxy (mỗi dòng 1 cái)</label>
                 <textarea id="acc-proxies" class="textarea" rows="4" spellcheck="false" placeholder="1.2.3.4:8080&#10;1.2.3.4:8080:user:pass&#10;user:pass@proxy.vn:3128&#10;socks5://1.2.3.4:1080"></textarea></div>
             </div>
-            <div class="row-between"><div id="acc-proxy-status" class="acc-proxy-status small"></div><button id="acc-proxy-check" class="btn-ghost btn-sm">Kiểm tra proxy</button></div>
-            <div class="acc-proxy-table" id="acc-proxy-list"></div>
           </div>
           <datalist id="acc-proxy-pool"></datalist>
         </div>
@@ -713,6 +713,20 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
         <button value="ok" class="btn">Lưu</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="acc-cred-dlg" class="modal">
+    <div class="stack">
+      <h3>Nhập tài khoản tự đăng nhập</h3>
+      <p class="muted small" style="margin:0">Mỗi dòng một tài khoản: <code>email|mã 2FA</code> (thêm <code>|tên</code> nếu muốn). Email lấy mã trong hộp thư fviainboxes.com; mã 2FA là khoá TOTP của ứng dụng xác thực.</p>
+      <textarea id="acc-cred-input" class="textarea" rows="6" spellcheck="false" autocomplete="off" placeholder="4666cluspromaxew6v@fviainboxes.com|V3PV73GFSMGY6THT" style="font-family:ui-monospace,Menlo,monospace;font-size:12px"></textarea>
+      <div id="acc-cred-err" class="notice" hidden></div>
+      <p class="muted small" style="margin:0">Lần đăng nhập đầu, Meta có thể hỏi “Confirm you're human” — cửa sổ Orbita tự mở để bạn bấm xác nhận, sau đó app đăng nhập tiếp. Tài khoản đã có sẽ được cập nhật mã 2FA, không tạo trùng.</p>
+      <div class="row" style="justify-content:flex-end">
+        <button type="button" class="btn-ghost" id="acc-cred-cancel">Huỷ</button>
+        <button type="button" class="btn" id="acc-cred-ok">Nhập &amp; đăng nhập</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="merge-dlg" class="modal">

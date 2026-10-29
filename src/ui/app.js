@@ -67,13 +67,17 @@
   // ---------- Sáng / Tối ----------
   const btnTheme = $('btn-theme');
   const syncThemeBtn = () => { btnTheme.textContent = document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙'; };
+  // 3 nút cửa sổ Windows vẽ đè lên titlebar → báo main đổi màu nền/ký hiệu cho khớp theme
+  const syncTitlebar = () => api?.setTitlebarTheme?.(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
   btnTheme.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem('muse.theme.v2', next); } catch (e) {}
     syncThemeBtn();
+    syncTitlebar();
   });
   syncThemeBtn();
+  syncTitlebar();
 
   // ---------- Nút chung trên thanh trên ----------
   $('btn-open-finder').addEventListener('click', () => api?.openOutputFolder());

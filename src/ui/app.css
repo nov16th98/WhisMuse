@@ -384,6 +384,8 @@ button.st-chip { border: none; cursor: pointer; }
 .compose-card .label { margin-bottom: 3px; }
 .compose-card .input, .compose-card .select, .compose-card .check { height: 32px; font-size: 13px; }
 .compose-card .check { white-space: nowrap; }
+/* Nút icon trong lưới tham số: cùng chiều cao 32px với ô nhập, không tràn sang cột bên cạnh */
+.compose-card .params-deck .btn-icon { width: 32px; height: 32px; padding: 0; font-size: 14px; flex-shrink: 0; }
 .compose-main .textarea { min-height: 110px; }
 .compose-card .params-deck { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .compose-foot { margin-top: 8px; }
@@ -626,26 +628,20 @@ button.st-chip { border: none; cursor: pointer; }
 .acc-settings .switch { grid-column: span 3; }
 .acc-proxy { display: flex; flex-direction: column; gap: 8px; }
 .acc-proxy .textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-.acc-proxy-status { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 #acc-proxy-box { grid-column: 1 / -1; }
 #acc-proxy-box[hidden] { display: none; }
 #acc-proxy-type { min-width: 130px; }
 #acc-proxy-box .grow { flex: 1; min-width: 200px; }
-/* Bảng proxy đã lưu: dòng · loại · trạng thái · gán cho tài khoản nào */
-.acc-proxy-table { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; max-height: 240px; overflow-y: auto; }
-.acc-proxy-table table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.acc-proxy-table th, .acc-proxy-table td { padding: 6px 10px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.acc-proxy-table tr:last-child td { border-bottom: 0; }
-.acc-proxy-table th { background: var(--soft); color: var(--text-2); font-weight: 600; position: sticky; top: 0; }
-.acc-proxy-table td.pt-line { font-family: ui-monospace, Menlo, monospace; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
-.acc-proxy-table td.pt-acts { text-align: right; }
 .acc-proxy-row { grid-column: 2 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto 380px; gap: 8px; align-items: center; }
 .acc-proxy-row .input { height: 26px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 @media (max-width: 700px) { .acc-proxy-row { grid-template-columns: 1fr auto; } .acc-proxy-row .label { display: none; } }
 .acc-list { display: flex; flex-direction: column; gap: 6px; }
 .acc-row { display: grid; grid-template-columns: 36px 150px 140px minmax(100px, 1fr) 84px 350px; gap: 6px 10px; align-items: center; margin: 0; padding: 8px 12px; }
 .acc-row .input, .acc-row .select { height: 28px; font-size: 13px; padding: 0 8px; }
+.acc-nm-box { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .acc-nm { font-weight: 600; }
+.acc-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+#acc-cred-err { margin-top: 0; background: var(--t-danger-bg); color: var(--t-danger); }
 .acc-q { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .acc-q .small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acc-q .quota-bar { height: 4px; }
@@ -669,15 +665,18 @@ button.st-chip { border: none; cursor: pointer; }
 
 /* ---------- Dự án, Tư liệu, ghép video ---------- */
 .prj-select { width: auto; max-width: 180px; height: 30px; padding: 0 28px 0 10px; font-size: 12px; }
-.st-tpl-row { margin-top: 8px; gap: 8px; }
-.st-tpl-row .select { flex: 1; min-width: 0; }
+.st-tpl-row { margin-top: 8px; gap: 8px; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+.st-tpl-row .select, .st-tpl-row .btn-ghost { width: 100%; min-width: 0; height: 36px; }
 #st-chars { margin-top: 6px; min-height: 1em; }
 .st-switches { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 .st-switches em { font-style: normal; font-size: 12px; }
 .sq-tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .sq-tools .select { width: auto; }
 .sq-picks { gap: 6px; }
-.assets-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+/* 4 thẻ Tư liệu: 2×2, cùng kích thước, hai cột đều nhau */
+.assets-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 16px; }
+.assets-grid > .card { height: 100%; }
+@media (max-width: 860px) { .assets-grid { grid-template-columns: 1fr; } }
 .assets-grid h3 { font-size: 14px; }
 .as-item { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md, 10px); }
 .as-item-head { display: flex; gap: 8px; align-items: center; }

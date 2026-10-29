@@ -16,6 +16,8 @@ const TaskStore = require('./engine/task-store');
 const { Chrome, resolveBrowser } = require('./engine/chrome');
 const { MusePage } = require('./engine/muse-page');
 const { ensureLogin } = require('./engine/muse-runner');
+const { autoLogin } = require('./engine/muse-login');
+const { isValidSecret } = require('./engine/totp');
 const { AccountStore } = require('./engine/accounts');
 const { parseProxy, parseList, checkProxy, pickProxy } = require('./engine/proxy');
 const { chromeProxy } = require('./engine/socks-relay');
@@ -24,6 +26,7 @@ const { StudioStore } = require('./engine/studio-store');
 const merger = require('./engine/merge');
 const { usable, pausedUntil } = require('./engine/scheduler');
 const { fetchFacebookPages, verifyFacebookPageToken, publishFacebookReels } = require('./engine/facebook-poster');
+const { exportProfiles, importProfiles } = require('./engine/profile-transfer');
 
 let mainWindow = null;
 let crmServer = null;
@@ -75,18 +78,83 @@ function createMainWindow() {
   });
 }
 
+// 3 nút cửa sổ do Windows vẽ đè lên titlebar: nền và ký hiệu phải đổi theo theme,
+// nếu không giao diện sáng sẽ lộ dải đen ở góc phải.
+const TITLEBAR_OVERLAY = {
+  light: { color: '#ffffff', symbolColor: '#0a1317' },
+  dark: { color: '#06160e', symbolColor: '#e8f0ea' },
+};
+ipcMain.on('titlebar-theme', (_event, theme) => {
+  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.setTitleBarOverlay({ ...(TITLEBAR_OVERLAY[theme] || TITLEBAR_OVERLAY.dark), height: 48 });
+});
+
 // Muse chạy trong Orbita (profile riêng từng tài khoản, fingerprint GoLogin), điều khiển qua CDP. Mở lười khi cần.
 function pageFor(id) {
   // Tài khoản không còn (vừa xoá) → trang "đã xoá": mọi lệnh báo lỗi, không mở Orbita
   const acc = accountStore.get(id);
   if (!acc) return Object.assign(new MusePage(null), { removed: true });
-  if (!pages.has(id)) pages.set(id, new MusePage(new Chrome({
-    profileDir: path.join(app.getPath('userData'), 'profiles', id),
-    url: 'https://muse.ai',
-    profileName: acc.name,
-    resolveProxy: () => proxyFor(id),
-  })));
+  if (!pages.has(id)) {
+    const chrome = new Chrome({
+      profileDir: path.join(app.getPath('userData'), 'profiles', id),
+      url: 'https://muse.ai',
+      profileName: acc.name,
+      resolveProxy: () => proxyFor(id),
+    });
+    // Tài khoản nhập từ máy khác: nạp cookie plaintext vào profile mới trước khi vào Muse
+    chrome.beforeNavigate = () => restoreCookies(chrome, id);
+    pages.set(id, new MusePage(chrome));
+  }
   return pages.get(id);
+}
+
+// ---- Xuất/nhập profile: cookie đọc qua CDP (plaintext), nạp lại trước lần mở Muse đầu tiên ----
+const pendingCookieFile = id => path.join(app.getPath('userData'), 'pending-cookies', `${id}.json`);
+
+function cleanCookie(c) {
+  if (!c || !c.name || !c.domain) return null;
+  const out = { name: String(c.name), value: String(c.value ?? ''), domain: String(c.domain), path: String(c.path || '/'), secure: Boolean(c.secure), httpOnly: Boolean(c.httpOnly) };
+  if (Number.isFinite(c.expires) && c.expires > 0) out.expires = c.expires;
+  if (c.sameSite === 'Strict' || c.sameSite === 'Lax' || c.sameSite === 'None') out.sameSite = c.sameSite;
+  return out;
+}
+
+async function restoreCookies(chrome, id) {
+  const file = pendingCookieFile(id);
+  if (!fs.existsSync(file)) return;
+  let items;
+  try { items = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { fs.rmSync(file, { force: true }); return; }
+  const cookies = (Array.isArray(items) ? items : []).map(cleanCookie).filter(Boolean);
+  if (!cookies.length) { fs.rmSync(file, { force: true }); return; }
+  try {
+    try { await chrome.cmd('Network.setCookies', { cookies }, chrome.sessionId); }
+    catch { await chrome.cmd('Network.enable', {}, chrome.sessionId); await chrome.cmd('Network.setCookies', { cookies }, chrome.sessionId); }
+    fs.rmSync(file, { force: true });
+    console.log(`[Main] Đã khôi phục ${cookies.length} cookie cho tài khoản ${id}`);
+  } catch (e) {
+    console.warn(`[Main] Khôi phục cookie ${id} lỗi:`, e.message);
+  }
+}
+
+async function readCookies(id) {
+  const get = async chrome => (await chrome.cmd('Storage.getCookies')).cookies || [];
+  if (!fs.existsSync(path.join(app.getPath('userData'), 'profiles', id))) return [];
+  const existing = pages.get(id)?.chrome;
+  if (existing?.running) return get(existing);
+  if (existing && (existing.proc || existing.starting)) { await existing.start(); return get(existing); }
+  const acc = accountStore.get(id);
+  const chrome = new Chrome({
+    profileDir: path.join(app.getPath('userData'), 'profiles', id),
+    url: 'about:blank',
+    profileName: acc?.name || '',
+    skipPrepare: true,
+  });
+  try {
+    await chrome.start();
+    return await get(chrome);
+  } finally {
+    await chrome.close().catch(() => {});
+  }
 }
 
 // Kho proxy dự phòng: tắt công tắc thì coi như kho trống
@@ -128,6 +196,38 @@ function sendUI(channel, data) {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data);
 }
 
+// Trạng thái đăng nhập đang chạy — chỉ để hiện chip trên giao diện, không lưu vào tài khoản
+const loginStatus = new Map();
+function setLoginStatus(id, patch) {
+  const cur = loginStatus.get(id) || {};
+  if (cur.step === patch.step && cur.text === patch.text) return;
+  const next = { ...cur, ...patch, at: Date.now() };
+  loginStatus.set(id, next);
+  sendUI('login-progress', { id, ...next });
+  pushStatus();
+}
+
+// Email dùng để tự đăng nhập: ô email riêng, hoặc chính tên profile nếu tên là 1 email
+// (vd "brianlewis6757@dpmstore.id.vn" → đọc mã ở hộp thư tinyhost.shop của domain đó).
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Link đọc mã OTP của web khác — phải có đủ email + key mới dùng được
+function isOtpUrl(u) {
+  try { const x = new URL(String(u)); return Boolean(x.searchParams.get('email') && x.searchParams.get('key')); } catch { return false; }
+}
+// Tên profile có thể là "email", "email|mã 2FA" hoặc "email|https://otp.../read?email=&key="
+function nameCreds(name) {
+  const s = String(name || '').trim();
+  const m = /^([^\s@|]+@[^\s@|]+)\s*[|\t]\s*(\S+)$/.exec(s);
+  if (m) {
+    const email = m[1].toLowerCase();
+    const rest = m[2];
+    return /^https?:\/\//i.test(rest) ? { email, otpUrl: rest, totpSecret: '' } : { email, otpUrl: '', totpSecret: rest };
+  }
+  return { email: EMAIL_RE.test(s) ? s.toLowerCase() : '', otpUrl: '', totpSecret: '' };
+}
+const emailOf = a => String(a?.email || '').trim() || nameCreds(a?.name).email;
+const otpUrlOf = a => { const u = String(a?.otpUrl || '').trim() || nameCreds(a?.name).otpUrl; return isOtpUrl(u) ? u : ''; };
+
 function accountsView() {
   const running = {};
   for (const id of pool.running.values()) running[id] = (running[id] || 0) + 1;
@@ -141,9 +241,13 @@ function accountsView() {
     const p = parseProxy(a.proxy, poolScheme());
     return { label: p.error ? '' : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null };
   };
-  const accounts = accountStore.list().map(a => ({ ...a, pausedUntil: pausedUntil(a, settings, now), proxyNow: proxyNow(a.id), proxyFixed: proxyFixed(a) }));
+  const accounts = accountStore.list().map(a => {
+    const { totpSecret, otpUrl, ...safe } = a; // khoá 2FA + link OTP chỉ nằm ở main, không gửi sang giao diện/CRM
+    const email = emailOf(a);
+    return { ...safe, email, autoLogin: Boolean(email), pausedUntil: pausedUntil(a, settings, now), proxyNow: proxyNow(a.id), proxyFixed: proxyFixed(a) };
+  });
   const proxies = savedProxies().map(p => ({ line: p.line, label: p.error ? p.line : `${p.host}:${p.port}`, error: p.error || '', health: proxyHealth.get(p.line) || null, scheme: p.scheme }));
-  return { accounts, settings, running, proxies, blocked: blockedReason(), now };
+  return { accounts, settings, running, proxies, logins: Object.fromEntries(loginStatus), blocked: blockedReason(), now };
 }
 
 // Lý do task đang chờ không chạy được (hiện trên thanh trên); '' = có tài khoản dùng được
@@ -174,19 +278,57 @@ function pushStatus() {
   });
 }
 
-// Đăng nhập 1 tài khoản: chưa đăng nhập → hiện Orbita của tài khoản đó, dò tới khi xong rồi thu nhỏ
+// Đăng nhập 1 tài khoản. Có email + khoá 2FA → tự lấy mã trong hộp thư/TOTP (engine/muse-login.js);
+// không có → chờ người dùng đăng nhập tay như cũ. Nhiều lần gọi cùng lúc dùng chung 1 job.
 const logins = new Map();
 function loginAccount(id) {
   if (logins.has(id)) { pageFor(id).show().catch(() => {}); return logins.get(id); }
+  const acc = accountStore.get(id);
+  const email = emailOf(acc);
+  const nameTotp = nameCreds(acc?.name).totpSecret.toUpperCase();
+  const totp = acc?.totpSecret || (isValidSecret(nameTotp) ? nameTotp : '');
+  const auto = Boolean(email);
   const job = (async () => {
+    const finish = (step, text, tone) => {
+      setLoginStatus(id, { step, text, tone: tone || 'live', auto });
+      const cur = loginStatus.get(id);
+      setTimeout(() => {
+        if (!logins.has(id) && loginStatus.get(id) === cur) {
+          loginStatus.delete(id);
+          pushStatus();
+        }
+      }, step === 'done' ? 4000 : 8000);
+    };
     try {
-      const ok = await ensureLogin(pageFor(id));
+      // Tên profile có dán link OTP nhưng bị cắt/thiếu key → báo rõ thay vì gọi hộp thư rồi lỗi 401
+      if (auto && /\|\s*https?:\/\//i.test(String(acc?.name || '')) && !otpUrlOf(acc)) {
+        finish('error', 'Link đọc mã OTP trong tên profile bị cắt (thiếu email/key) — dán lại đủ dạng email|https://...', 'danger');
+        return false;
+      }
+      setLoginStatus(id, { step: 'start', text: auto ? 'Đang tự đăng nhập…' : 'Đang chờ đăng nhập…', tone: 'live', auto });
+      const ok = auto
+        ? Boolean((await autoLogin(pageFor(id), {
+            email,
+            otpUrl: otpUrlOf(acc),
+            totpSecret: totp,
+            onStep: s => setLoginStatus(id, { ...s, auto }),
+          }))?.ok)
+        : await ensureLogin(pageFor(id));
       if (accountStore.get(id)) accountStore.update(id, { loggedIn: ok });
-      if (ok) { await pageFor(id).hide().catch(() => {}); await pool.refreshQuota(id); pool.pump(); }
+      if (ok) {
+        await pageFor(id).hide().catch(() => {});
+        await pool.refreshQuota(id);
+        pool.pump();
+        finish('done', auto ? 'Đã tự đăng nhập.' : 'Đã đăng nhập.', 'ok');
+      } else {
+        finish('timeout', 'Hết thời gian chờ đăng nhập.', 'warn');
+      }
       return ok;
     } catch (e) {
-      console.warn('[Main] Orbita lỗi:', e.message);
+      console.warn('[Main] Đăng nhập lỗi:', e.message);
       if (accountStore.get(id)) accountStore.update(id, { loggedIn: false });
+      if (e?.interactive) await pageFor(id).show().catch(() => {});
+      finish('error', e.message || 'Lỗi đăng nhập.', 'danger');
       return false;
     } finally {
       logins.delete(id);
@@ -194,6 +336,34 @@ function loginAccount(id) {
   })();
   logins.set(id, job);
   return job;
+}
+
+// Nhập nhiều tài khoản: tự đăng nhập lần lượt; 1 tài khoản lỗi thì dừng để không mở hàng loạt Chrome.
+const autoQueue = [];
+let autoQueueRunning = false;
+function queueAutoLogin(id) {
+  if (!autoQueue.includes(id)) autoQueue.push(id);
+  runAutoQueue();
+}
+async function runAutoQueue() {
+  if (autoQueueRunning) return;
+  autoQueueRunning = true;
+  try {
+    while (autoQueue.length) {
+      const id = autoQueue.shift();
+      const acc = accountStore.get(id);
+      if (!acc || !emailOf(acc) || acc.loggedIn === true) continue;
+      const running = logins.get(id);
+      const ok = running ? await running : await loginAccount(id);
+      if (!ok) {
+        autoQueue.length = 0;
+        sendUI('login-progress', { id, step: 'queue-stopped', text: 'Đã dừng tự đăng nhập các tài khoản còn lại do lỗi.', tone: 'warn', auto: true });
+        break;
+      }
+    }
+  } finally {
+    autoQueueRunning = false;
+  }
 }
 
 // Mở app: Orbita chỉ chạy ẩn để dò phiên, không tự hiện cửa sổ. Tài khoản chưa đăng nhập → đóng Orbita ẩn,
@@ -275,6 +445,27 @@ function removeTask(id) {
 }
 
 // App lifecycle
+// Tài khoản cũ tạo tay với tên dạng "email|mã 2FA" (trước khi có ô Nhập tài khoản):
+// tách thành email + khoá TOTP để bật luồng tự đăng nhập, tên còn lại phần trước @.
+function migrateCredentialNames() {
+  let changed = 0;
+  for (const a of accountStore.list()) {
+    if (a.email && (a.totpSecret || a.otpUrl)) continue;
+    const c = nameCreds(a.name);
+    if (!c.email) continue;
+    const patch = { email: c.email, name: c.email.split('@')[0] };
+    if (c.otpUrl) {
+      if (!isOtpUrl(c.otpUrl)) continue; // link bị cắt/thiếu key → giữ nguyên tên để người dùng dán lại
+      patch.otpUrl = c.otpUrl;
+    } else if (isValidSecret(c.totpSecret)) {
+      patch.totpSecret = c.totpSecret.toUpperCase();
+    } else continue;
+    accountStore.update(a.id, patch);
+    changed++;
+  }
+  if (changed) console.log('[Main] Đã tách ' + changed + ' tài khoản "email|2FA" / "email|link OTP" để tự đăng nhập.');
+}
+
 app.whenReady().then(() => {
   try {
     powerSaveBlocker.start('prevent-app-suspension');
@@ -284,6 +475,7 @@ app.whenReady().then(() => {
 
   taskStore = new TaskStore();
   accountStore = new AccountStore(app.getPath('userData'));
+  migrateCredentialNames();
   studioStore = new StudioStore(app.getPath('userData'));
   studioStore.on('update', data => sendUI('studio-update', data));
   pool = new Pool({
@@ -339,7 +531,7 @@ app.on('window-all-closed', () => {
 // =========================================================================
 
 // TÀI KHOẢN MUSE
-const firstAccount = () => (accountStore.list().find(a => a.enabled) || accountStore.list()[0]).id;
+const firstAccount = () => (accountStore.list().find(a => a.enabled) || accountStore.list()[0])?.id || '';
 const ACCOUNT_FIELDS = ['name', 'enabled', 'threads', 'proxy'];
 
 ipcMain.handle('accounts-list', () => accountsView());
@@ -354,12 +546,14 @@ ipcMain.handle('account-update', (_event, id, patch = {}) => {
   if ('proxy' in clean) reapplyProxies();
   if (acc?.enabled && acc.loggedIn === null) pool.checkLogin(id).then(ok => ok && pool.refreshQuota(id)).finally(pump);
   pump();
-  return acc;
+  if (!acc) return null;
+  const { totpSecret, otpUrl, ...safe } = acc; // không trả khoá 2FA / link OTP về giao diện
+  return safe;
 });
 ipcMain.handle('account-remove', async (_event, id) => {
   if (!accountStore.get(id)) return { ok: false, error: 'Không có tài khoản này' };
-  if (accountStore.list().length <= 1) return { ok: false, error: 'Phải còn ít nhất 1 tài khoản' };
   if (pool.busy(id)) return { ok: false, error: 'Tài khoản đang chạy task. Dừng task trước rồi xoá.' };
+  if (logins.has(id)) return { ok: false, error: 'Tài khoản đang đăng nhập. Chờ xong rồi xoá.' };
   pool.releaseAccount(id);
   accountStore.remove(id);
   const page = pages.get(id);
@@ -371,13 +565,67 @@ ipcMain.handle('account-remove', async (_event, id) => {
   pump();
   return { ok: true };
 });
-ipcMain.handle('account-login', (_event, id) => { loginAccount(id); return true; });
+ipcMain.handle('account-login', (_event, id) => {
+  const acc = accountStore.get(id);
+  if (!acc) return { ok: false, error: 'Không có tài khoản này' };
+  loginAccount(id);
+  return { ok: true, auto: Boolean(emailOf(acc)) };
+});
 ipcMain.handle('account-show', (_event, id) => pageFor(id).show().then(() => true, () => false));
 ipcMain.handle('account-logout', async (_event, id) => {
   if (pool.busy(id)) return { ok: false, error: 'Tài khoản đang chạy task. Dừng task trước.' };
+  if (logins.has(id)) return { ok: false, error: 'Tài khoản đang đăng nhập. Chờ xong rồi đăng xuất.' };
   await pageFor(id).logout();
   accountStore.update(id, { loggedIn: false });
   return { ok: true };
+});
+
+// NHẬP TÀI KHOẢN TỰ ĐĂNG NHẬP — mỗi dòng "email|mã 2FA[|tên]"
+function parseCredentialRows(text) {
+  const rows = new Map();
+  const errors = [];
+  String(text || '').split(/\r?\n/).forEach((line, i) => {
+    const s = line.trim();
+    if (!s || s.startsWith('#')) return;
+    const [emailRaw, secretRaw, nameRaw] = s.split(/\s*[|\t]\s*/);
+    const email = String(emailRaw || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      errors.push(`Dòng ${i + 1}: email không hợp lệ.`);
+      return;
+    }
+    if (!isValidSecret(secretRaw)) {
+      errors.push(`Dòng ${i + 1}: mã 2FA không hợp lệ (chỉ gồm A–Z và 2–7).`);
+      return;
+    }
+    rows.set(email, { email, totpSecret: secretRaw, name: String(nameRaw || '').trim() || email.split('@')[0] });
+  });
+  if (rows.size > 100) errors.push('Chỉ nhập tối đa 100 tài khoản mỗi lần.');
+  return { rows: [...rows.values()].slice(0, 100), errors };
+}
+
+ipcMain.handle('accounts-import-credentials', (_event, text) => {
+  if (typeof text !== 'string' || text.length > 200000) return { ok: false, error: 'Dữ liệu nhập quá lớn.' };
+  const { rows, errors } = parseCredentialRows(text);
+  if (!rows.length) return { ok: false, error: errors[0] || 'Không có dòng tài khoản hợp lệ.' };
+  const added = [];
+  const updated = [];
+  for (const row of rows) {
+    const existing = accountStore.list().find(a => emailOf(a) === row.email);
+    if (existing) {
+      accountStore.update(existing.id, { email: row.email, totpSecret: row.totpSecret });
+      updated.push(existing.id);
+    } else {
+      const acc = accountStore.add(row.name);
+      accountStore.update(acc.id, { email: row.email, totpSecret: row.totpSecret });
+      added.push(acc.id);
+    }
+  }
+  pushStatus();
+  for (const id of [...added, ...updated]) {
+    const acc = accountStore.get(id);
+    if (acc && acc.loggedIn !== true) queueAutoLogin(id);
+  }
+  return { ok: true, added: added.length, updated: updated.length, errors, view: accountsView() };
 });
 ipcMain.handle('accounts-settings', (_event, patch) => {
   const s = accountStore.setSettings(patch || {});
@@ -428,14 +676,93 @@ ipcMain.handle('accounts-check-login', async () => {
   return accountsView();
 });
 
+// XUẤT / NHẬP PROFILE — mang tài khoản đã đăng nhập + proxy sang máy khác
+let profileTransfer = false;
+async function runTransfer(job) {
+  if (profileTransfer) return { ok: false, error: 'Đang xuất/nhập profile — chờ xong rồi bấm lại.' };
+  profileTransfer = true;
+  try { return await job(); } finally { profileTransfer = false; }
+}
+
+ipcMain.handle('profiles-export', () => runTransfer(async () => {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+  const r = await dialog.showSaveDialog(mainWindow, {
+    title: 'Xuất profile tài khoản',
+    defaultPath: path.join(app.getPath('documents'), `WhisMuse-profile-${stamp}.zip`),
+    filters: [{ name: 'WhisMuse profile (*.zip)', extensions: ['zip'] }],
+  });
+  if (r.canceled || !r.filePath) return { canceled: true };
+  try {
+    const summary = await exportProfiles({
+      dest: r.filePath,
+      userData: app.getPath('userData'),
+      accounts: accountStore.list(),
+      settings: accountStore.settings,
+      readCookies: acc => readCookies(acc.id),
+      appVersion: app.getVersion(),
+      log: msg => console.log(msg),
+    });
+    return { ok: true, ...summary, path: r.filePath };
+  } catch (e) {
+    console.warn('[Main] Xuất profile lỗi:', e);
+    return { ok: false, error: e.message };
+  }
+}));
+
+ipcMain.handle('profiles-import', () => runTransfer(async () => {
+  const r = await dialog.showOpenDialog(mainWindow, {
+    title: 'Nhập profile tài khoản',
+    properties: ['openFile'],
+    filters: [{ name: 'WhisMuse profile (*.zip)', extensions: ['zip'] }],
+  });
+  if (r.canceled || !r.filePaths?.[0]) return { canceled: true };
+  try {
+    const profileRoot = path.join(app.getPath('userData'), 'profiles');
+    const used = new Set(accountStore.list().map(a => a.id));
+    // Giữ nguyên id nếu máy này chưa có; trùng thì cấp id mới để không đè profile đang dùng
+    const resolveId = orig => {
+      let id = orig;
+      if (!used.has(id) && !fs.existsSync(path.join(profileRoot, id))) { used.add(id); return id; }
+      do { id = 'acc_' + require('crypto').randomBytes(4).toString('hex'); } while (used.has(id) || fs.existsSync(path.join(profileRoot, id)));
+      used.add(id);
+      return id;
+    };
+    const res = await importProfiles({ file: r.filePaths[0], userData: app.getPath('userData'), resolveId });
+    const lines = s => String(s || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    const before = lines(accountStore.settings.proxies);
+    const imported = lines(res.settings?.proxies);
+    const merged = [...new Set([...before, ...imported])];
+    const patch = { proxies: merged.join('\n') };
+    // Máy đích chưa có kho proxy → dùng luôn loại proxy/công tắc của bản xuất
+    if (!before.length && imported.length) {
+      patch.proxyType = ['auto', 'http', 'https', 'socks5'].includes(res.settings?.proxyType) ? res.settings.proxyType : 'auto';
+      patch.usePool = res.settings?.usePool !== false;
+    }
+    accountStore.setSettings(patch);
+    const added = accountStore.importMany(res.accounts);
+    pushStatus();
+    pump();
+    // Dò phiên ngay: lần mở đầu tiên sẽ nạp cookie đã nhập trước khi vào Muse
+    for (const acc of added.filter(a => a.enabled)) {
+      pool.checkLogin(acc.id).then(ok => ok && pool.refreshQuota(acc.id)).catch(() => {}).finally(() => pump());
+    }
+    return { ok: true, accounts: added.length, cookies: res.cookies, proxies: merged.length - before.length, view: accountsView() };
+  } catch (e) {
+    console.warn('[Main] Nhập profile lỗi:', e);
+    return { ok: false, error: e.message };
+  }
+}));
+
 // Tương thích nút cũ: tài khoản đầu tiên
 // Đã đăng nhập → hiện Chrome để xem; chưa → hiện tới khi đăng nhập xong
 ipcMain.handle('open-muse-login', () => {
   const id = firstAccount();
+  if (!id) return false;
   if (accountStore.get(id).loggedIn) pageFor(id).show().catch(() => {}); else loginAccount(id);
   return true;
 });
-ipcMain.handle('check-muse-status', async () => pool.checkLogin(firstAccount(), 2));
+ipcMain.handle('check-muse-status', async () => { const id = firstAccount(); return id ? pool.checkLogin(id, 2) : false; });
 
 ipcMain.handle('open-output-folder', () => {
   shell.openPath(outDir());
@@ -672,6 +999,7 @@ ipcMain.handle('publish-fb-reels', async (_event, { filePath, caption, pageId, t
 
 ipcMain.handle('logout-muse', async () => {
   const id = firstAccount();
+  if (!id) return true;
   await pageFor(id).logout();
   accountStore.update(id, { loggedIn: false });
   return true;

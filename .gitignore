@@ -4,3 +4,4 @@ dist/
 *.log
 .env
 orbita-browser/
+Muse_*.mp4

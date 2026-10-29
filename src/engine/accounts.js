@@ -26,10 +26,15 @@ function cleanSettings(s = {}) {
 
 function cleanAccount(a) {
   return {
-    id: a.id, name: String(a.name || a.id).slice(0, 60), enabled: a.enabled !== false,
+    id: a.id, name: String(a.name || a.id).slice(0, 300), enabled: a.enabled !== false,
     threads: clamp(a.threads ?? 1, 1, 5, 1), loggedIn: a.loggedIn ?? null, quota: a.quota || null, lastUsedAt: a.lastUsedAt || 0,
     // proxy: '' = tự chọn trong danh sách, 'none' = không dùng, còn lại = 1 dòng proxy cố định; proxyAuto = proxy đang được tự chọn (giữ cố định)
-    proxy: String(a.proxy || '').slice(0, 300), proxyAuto: String(a.proxyAuto || '').slice(0, 300)
+    proxy: String(a.proxy || '').slice(0, 300), proxyAuto: String(a.proxyAuto || '').slice(0, 300),
+    // email + khoá 2FA TOTP để tự đăng nhập; khoá chỉ ở main, không gửi sang giao diện
+    email: String(a.email || '').trim().toLowerCase().slice(0, 200),
+    totpSecret: String(a.totpSecret || '').replace(/[\s-]/g, '').toUpperCase().slice(0, 200),
+    // link đọc mã OTP của web khác (vd https://otp.haiproxy.top/read?email=...&key=...)
+    otpUrl: String(a.otpUrl || '').trim().slice(0, 500)
   };
 }
 
@@ -71,6 +76,16 @@ class AccountStore extends EventEmitter {
     return acc;
   }
 
+  // Nhập từ file xuất profile: loggedIn để null cho app tự dò lại sau khi nạp cookie
+  importMany(rows = []) {
+    const added = rows.map(r => cleanAccount({ id: r.id, name: r.name, enabled: r.enabled, threads: r.threads, proxy: r.proxy, proxyAuto: r.proxyAuto, email: r.email, totpSecret: r.totpSecret, otpUrl: r.otpUrl }));
+    if (added.length) {
+      this.accounts.push(...added);
+      this.changed();
+    }
+    return added;
+  }
+
   update(id, patch) {
     const i = this.accounts.findIndex(a => a.id === id);
     if (i < 0) return null;
@@ -80,7 +95,7 @@ class AccountStore extends EventEmitter {
   }
 
   remove(id) {
-    if (this.accounts.length <= 1 || !this.get(id)) return false;
+    if (!this.get(id)) return false;
     this.accounts = this.accounts.filter(a => a.id !== id);
     this.changed();
     return true;

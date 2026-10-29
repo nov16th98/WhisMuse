@@ -144,9 +144,11 @@ class Chrome extends EventEmitter {
   // proxy = { server: 'http://ip:port' | 'socks5://ip:port', host, username, password } — có user/pass thì trả lời đăng nhập proxy qua CDP Fetch
   // resolveProxy = async () => proxy | null: hỏi lại mỗi lần mở Orbita (đổi proxy chỉ cần đóng Orbita, lần sau tự mở với proxy mới)
   // profileName = tên tài khoản, ghi vào prefs GoLogin để profile có tên hiển thị
-  constructor({ profileDir, url, profileName = '', proxy = null, resolveProxy = null }) {
+  // beforeNavigate = async () => {}: chèn trước khi vào Muse (nạp cookie nhập từ máy khác)
+  // skipPrepare = true: chỉ mở profile để đọc dữ liệu, không ghi prefs GoLogin/fingerprint
+  constructor({ profileDir, url, profileName = '', proxy = null, resolveProxy = null, beforeNavigate = null, skipPrepare = false }) {
     super();
-    Object.assign(this, { profileDir, url, profileName, proxy, resolveProxy });
+    Object.assign(this, { profileDir, url, profileName, proxy, resolveProxy, beforeNavigate, skipPrepare });
     this.browser = 'Orbita';
     this.proc = null;
     this.ws = null;
@@ -172,7 +174,7 @@ class Chrome extends EventEmitter {
     const found = resolveBrowser();
     fs.mkdirSync(this.profileDir, { recursive: true });
     if (this.resolveProxy) this.proxy = await this.resolveProxy();
-    const prep = await orbita.prepare(this.profileDir, {
+    const prep = this.skipPrepare ? {} : await orbita.prepare(this.profileDir, {
       id: path.basename(this.profileDir),
       name: this.profileName,
       proxyHost: this.proxy?.host || '',
@@ -188,7 +190,7 @@ class Chrome extends EventEmitter {
       '--no-default-browser-check',
       '--disable-background-mode',
       '--disable-crashpad',
-      `--lang=${prep.language}`,
+      `--lang=${prep.language || 'en-US'}`,
       '--disable-blink-features=AutomationControlled',
       // Orbita thu nhỏ vẫn phải chạy JS bình thường để dò phiên Muse
       '--disable-background-timer-throttling',
@@ -205,7 +207,7 @@ class Chrome extends EventEmitter {
       cwd: found.dir,
       stdio: 'ignore',
       windowsHide: true,
-      env: { ...process.env, TZ: prep.timezone },
+      env: { ...process.env, ...(prep.timezone ? { TZ: prep.timezone } : {}) },
     });
     this.proc = proc;
     proc.once('exit', () => this.onExit(proc));
@@ -220,6 +222,7 @@ class Chrome extends EventEmitter {
       await this.hide().catch(() => {}); // mở xong ẩn ngay; cần đăng nhập thì show()
       // Orbita mới mở đôi khi tự hiện lại ~1–2s sau (dựng cửa sổ đầu) → canh 10s, hiện lại thì ẩn lại; show() dừng canh
       if (IS_MAC) this.guard = appProc(proc.pid, `hide; for (let i = 0; i < 40; i++) { ${TICK}; if (!app.hidden) app.hide; }`, () => {});
+      if (this.beforeNavigate) await this.beforeNavigate().catch(e => console.warn('[Chrome] beforeNavigate lỗi:', e.message));
       await this.cmd('Page.navigate', { url: this.url }, this.sessionId);
     } catch (e) {
       await this.close();

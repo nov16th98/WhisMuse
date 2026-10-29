@@ -304,34 +304,47 @@ function applyPrefs(profileDir, { id, name, fp }, geo, version) {
   g.getClientRectsNoice = clientNoise;
   g.get_client_rects_noise = clientNoise;
   g.webGL = { mode: 'noise', noise: webglNoise, getClientRectsNoise: clientNoise };
-  for (const key of ['webgl_noice_enable', 'webglNoiceEnable', 'webgl_noise_enable']) g[key] = 'noise';
+  // Orbita 135 đọc mấy cờ này dạng boolean; để chuỗi 'noise' làm renderer crash
+  // (pixelscan/iphey → STATUS_BREAKPOINT) — giống gologin_prefs.py của TTManager.
+  for (const key of ['webgl_noice_enable', 'webglNoiceEnable', 'webgl_noise_enable']) g[key] = major >= 135 ? true : 'noise';
   g.webgl_noise_value = webglNoise;
   g.webglNoiseValue = webglNoise;
   g.audioContext = { enable: true, noiseValue: audioNoise };
-  g.mediaDevices = {
-    ...(g.mediaDevices || {}),
-    enable: true, enableMasking: true, uid: fp.uid || '',
-    audioInputs: 3, audioOutputs: 0, videoInputs: 1,
-  };
   setGeolocation(g, geo);
-  for (const key of ['webRTC', 'webRtc']) {
-    g[key] = {
-      ...(g[key] || {}),
-      customize: true, enabled: true, fillBasedOnIp: true, fill_based_on_ip: true,
-      localIpMasking: true, local_ip_masking: true, mode: 'noise',
+  if (major >= 135) {
+    // Orbita 135 bỏ override media/WebRTC kiểu cũ — còn để trong prefs là crash khi trang đọc WebRTC
+    for (const key of ['mediaDevices', 'webRTC', 'webRtc']) delete g[key];
+  } else {
+    g.mediaDevices = {
+      ...(g.mediaDevices || {}),
+      enable: true, enableMasking: true, uid: fp.uid || '',
+      audioInputs: 3, audioOutputs: 0, videoInputs: 1,
     };
-    for (const ipKey of ['publicIp', 'publicIP', 'public_ip']) {
-      if (ipKey in g[key]) g[key][ipKey] = null;
+    for (const key of ['webRTC', 'webRtc']) {
+      g[key] = {
+        ...(g[key] || {}),
+        customize: true, enabled: true, fillBasedOnIp: true, fill_based_on_ip: true,
+        localIpMasking: true, local_ip_masking: true, mode: 'noise',
+      };
+      for (const ipKey of ['publicIp', 'publicIP', 'public_ip']) {
+        if (ipKey in g[key]) g[key][ipKey] = null;
+      }
     }
   }
   g.mobile = { enable: false, width: screenW, height: screenH, device_scale_factor: dpr };
-  g.fonts = { ...(g.fonts || {}), enableMasking: true };
+  // Orbita 135 đọc fonts dạng chuỗi JSON, không phải object
+  const fonts = { ...(g.fonts || {}), enableMasking: true };
+  g.fonts = major >= 135 ? JSON.stringify(fonts) : fonts;
   g.plugins = { all_enable: true, flash_enable: true };
   g.storage = { bookmarks: true, enable: true, extensions: true, history: true, local: true, passwords: true, session: true };
 
   const prefFile = path.join(profileDir, 'Default', 'Preferences');
   const prefs = readJson(prefFile) || {};
   prefs.gologin = g;
+  // Tắt bong bóng lưu mật khẩu của Chromium (che form đăng nhập/2FA)
+  prefs.credentials_enable_service = false;
+  prefs.credentials_enable_autosignin = false;
+  prefs.profile = { ...(prefs.profile || {}), password_manager_enabled: false };
   prefs.intl = { ...(prefs.intl || {}), selected_languages: list };
   writeJson(prefFile, prefs);
 

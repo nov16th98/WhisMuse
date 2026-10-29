@@ -53,12 +53,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   stopAllTasks: () => ipcRenderer.invoke('task-stop-all'),
   listAccounts: () => ipcRenderer.invoke('accounts-list'),
   addAccount: (name) => ipcRenderer.invoke('account-add', name),
+  importCredentialAccounts: (text) => ipcRenderer.invoke('accounts-import-credentials', text),
   updateAccount: (id, patch) => ipcRenderer.invoke('account-update', id, patch),
   removeAccount: (id) => ipcRenderer.invoke('account-remove', id),
   loginAccount: (id) => ipcRenderer.invoke('account-login', id),
   showAccount: (id) => ipcRenderer.invoke('account-show', id),
   logoutAccount: (id) => ipcRenderer.invoke('account-logout', id),
   saveAccountSettings: (patch) => ipcRenderer.invoke('accounts-settings', patch),
+  exportProfiles: () => ipcRenderer.invoke('profiles-export'),
+  importProfiles: () => ipcRenderer.invoke('profiles-import'),
   checkQuota: (id) => ipcRenderer.invoke('accounts-check-quota', id),
   checkProxies: () => ipcRenderer.invoke('proxies-check'),
   pickProxyFor: (id) => ipcRenderer.invoke('proxy-pick'),
@@ -68,6 +71,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getSettings: () => ipcRenderer.invoke('get-settings'),
   saveSettings: (patch) => ipcRenderer.invoke('save-settings', patch),
   getBrowser: () => ipcRenderer.invoke('get-browser'),
+  setTitlebarTheme: (theme) => ipcRenderer.send('titlebar-theme', theme),
   
   // Listeners from Main process
   onStatusUpdate: (callback) => ipcRenderer.on('status-update', (_event, value) => callback(value)),
@@ -76,6 +80,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onStudioUpdate: (callback) => ipcRenderer.on('studio-update', (_event, value) => callback(value)),
   onMergeProgress: (callback) => ipcRenderer.on('merge-progress', (_event, value) => callback(value)),
   onAccountsUpdate: (callback) => ipcRenderer.on('accounts-update', (_event, value) => callback(value)),
+  onLoginProgress: (callback) => ipcRenderer.on('login-progress', (_event, value) => callback(value)),
   onCrmJobReceived: (callback) => ipcRenderer.on('crm-job-received', (_event, value) => callback(value)),
   onLog: (callback) => ipcRenderer.on('app-log', (_event, value) => callback(value))
 });
