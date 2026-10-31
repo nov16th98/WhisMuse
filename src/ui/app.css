@@ -347,7 +347,7 @@ button.st-chip { border: none; cursor: pointer; }
 .filter-tab span { margin-left: 4px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .filter-tab.active { background: var(--blue-tint); border-color: var(--blue-2); color: var(--blue); }
 .filter-tab.active span { color: var(--blue); }
-.queue-split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 14px; align-items: start; }
+.queue-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
 .queue-split .card { margin-bottom: 0; }
 .queue-table { padding: 0; overflow: hidden; }
 .queue-head, .q-row { display: grid; grid-template-columns: 22px 22px 44px minmax(0, 1fr) 150px 96px; gap: 10px; align-items: center; padding: 8px 12px; }
@@ -379,7 +379,9 @@ button.st-chip { border: none; cursor: pointer; }
 .queue-table .queue-list { flex: 1; min-height: 0; max-height: none; }
 .queue-preview { position: static; max-height: none; padding: 14px; }
 .queue-preview .queue-video { max-height: 42vh; }
-.queue-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; flex-wrap: wrap; }
+.queue-foot { display: flex; justify-content: flex-start; align-items: center; gap: 12px; margin: 0; padding: 10px 14px; flex-wrap: wrap; }
+.queue-foot > .row:nth-child(2) { margin-left: auto; }
+.queue-foot .queue-status { margin-left: 0; }
 /* Khung soạn gọn */
 .compose-card { padding: 12px 14px; margin-bottom: 10px; }
 .compose-card .label { margin-bottom: 3px; }
