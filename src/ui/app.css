@@ -326,13 +326,13 @@ button.st-chip { border: none; cursor: pointer; }
 /* Tạo video: soạn ngang ở trên | hàng đợi dạng bảng + xem trước */
 .stage-view.stage-wide { max-width: 1440px; }
 .compose-card { margin-bottom: 14px; }
-.compose-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.compose-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .compose-main { display: flex; flex-direction: column; gap: 10px; }
 .compose-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .compose-modes > div:not(.seg) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .compose-modes .label { margin: 0; }
 .compose-main .textarea { min-height: 150px; resize: vertical; }
-.compose-foot { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: stretch; }
+.compose-foot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; align-items: stretch; }
 .compose-foot-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .compose-foot .attach-row { width: 100%; padding: 6px 10px; }
 .compose-foot #compose-summary { margin: 0; }
@@ -661,8 +661,8 @@ button.st-chip { border: none; cursor: pointer; }
 .video-card.selected { border-color: var(--blue-2); box-shadow: 0 0 0 3px var(--ring); }
 .video-card .lib-check { position: absolute; top: 10px; left: 10px; width: 18px; height: 18px; accent-color: var(--blue-2); z-index: 1; }
 .video-card .lib-media { width: 100%; aspect-ratio: 9 / 16; max-height: 300px; object-fit: cover; border-radius: var(--r-sm); background: #000; }
-.set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.set-grid > div:not(.span-all) { min-width: 0; }
+.set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.set-grid > div:not(.span-all) { width: 100%; min-width: 0; }
 .set-grid .span-all { grid-column: 1 / -1; }
 
 /* ---------- Dự án, Tư liệu, ghép video ---------- */
