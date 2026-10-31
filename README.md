@@ -1,15 +1,14 @@
-# WhisMuse — Rebuild từ app gốc
+# WhisMuse — Muse Studio Pro
 
-Gốc: `D:/AI_TOOL/HAOHAO` (Electron app đã đóng gói, `resources/app.asar`)
-Bản dựng lại: `D:/AI_TOOL/HAOHAO_REBUILD` — chạy được, giao diện y hệt app gốc.
+Ứng dụng Electron desktop điều khiển Muse, quản lý tài khoản và hàng đợi video.
 
 ## Cấu trúc
 
 ```
-HAOHAO_REBUILD/
+WhisMuse/
 ├── package.json          # electron 45 + electron-builder, scripts start/pack/dist
 ├── bin/                  # ffmpeg/ffprobe (chép từ resources/bin của app gốc)
-└── src/                  # source rút từ app.asar, nguyên xi
+└── src/                  # source ứng dụng
     ├── main.js           # main process
     ├── preload.js        # bridge ipc → window.electronAPI
     ├── package.json      # edition=customer → ẩn tab API, không mở cổng 48900
@@ -24,7 +23,6 @@ HAOHAO_REBUILD/
 ## Chạy
 
 ```bash
-cd D:/AI_TOOL/HAOHAO_REBUILD
 npm start                 # = node node_modules/electron/cli.js .
 ```
 

@@ -661,6 +661,7 @@ button.st-chip { border: none; cursor: pointer; }
 .video-card .lib-check { position: absolute; top: 10px; left: 10px; width: 18px; height: 18px; accent-color: var(--blue-2); z-index: 1; }
 .video-card .lib-media { width: 100%; aspect-ratio: 9 / 16; max-height: 300px; object-fit: cover; border-radius: var(--r-sm); background: #000; }
 .set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.set-grid > div:not(.span-all) { min-width: 0; }
 .set-grid .span-all { grid-column: 1 / -1; }
 
 /* ---------- Dự án, Tư liệu, ghép video ---------- */
