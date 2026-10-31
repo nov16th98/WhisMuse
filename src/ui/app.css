@@ -669,6 +669,10 @@ button.st-chip { border: none; cursor: pointer; }
 .set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .set-grid > div:not(.span-all) { width: 100%; min-width: 0; }
 .set-grid .span-all { grid-column: 1 / -1; }
+.set-grid .span-all > .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.set-grid .span-all > .row > * { width: 100%; min-width: 0; }
+.set-grid .span-all > .row > .input { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 700px) { .set-grid .span-all > .row { grid-template-columns: 1fr; } }
 
 /* ---------- Dự án, Tư liệu, ghép video ---------- */
 .prj-select { width: auto; max-width: 180px; height: 30px; padding: 0 28px 0 10px; font-size: 12px; }
