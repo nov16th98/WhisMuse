@@ -26,6 +26,14 @@ WhisMuse/
 npm start                 # = node node_modules/electron/cli.js .
 ```
 
+## Build Windows portable
+
+```bash
+npm run dist              # tạo release/WhisMuse <version>.exe, chạy trực tiếp
+```
+
+`bin/ffmpeg.exe`, `bin/ffprobe.exe` và Orbita được đóng gói vào file portable.
+
 Lệnh `electron` trong `node_modules/.bin` không chạy trực tiếp được trên máy này
 (lỗi `command not found`), nên phải gọi qua `node node_modules electron/cli.js .`.
 `npm start` đã tự làm việc đó.

@@ -152,6 +152,15 @@
   });
   const SCENE_SECS = 10;
   const cfgSecs = cfg => cfg.duration === 'each' ? SCENE_SECS : parseInt(cfg.duration, 10) || SCENE_SECS;
+  const partSecs = cfg => { const total = cfgSecs(cfg); return total === 16 || total === 24 ? 8 : SCENE_SECS; };
+  const splitDuration = cfg => cfg.duration === 'each' || cfgSecs(cfg) > SCENE_SECS;
+  const segmentCount = cfg => cfg.duration === 'each' || cfgSecs(cfg) <= SCENE_SECS ? 0 : Math.ceil(cfgSecs(cfg) / partSecs(cfg));
+  const durationText = cfg => {
+    const total = cfgSecs(cfg);
+    if (cfg.duration === 'each') return `từng cảnh ${SCENE_SECS}s${cfg.merge ? ' · tự ghép' : ''}`;
+    if (total > SCENE_SECS) return `${total}s · ${segmentCount(cfg)} cảnh × ${partSecs(cfg)}s${cfg.merge ? ' · tự ghép' : ''}`;
+    return `${total}s gộp 1 lệnh`;
+  };
   // Số đo thật (log 09/10): 1 cảnh 10s ≈ 1,5 phút; lệnh gộp 30s 2–9 phút → ước lượng thô ~1 phút + 0,13 phút/giây video.
   // Storyboard (thử 09/10): vẽ 3 ảnh ~2 phút + video trong cùng chat ~5 phút.
   const estMin = (cfg, nScenes) => cfg.duration === 'each' ? nScenes * 2.3 : 1 + cfgSecs(cfg) * 0.13 + (cfg.board ? 3 : 0);
@@ -185,10 +194,13 @@
     if (!blocks.length) return toast('Hãy nhập ít nhất 1 cảnh, mỗi dòng một cảnh.', 'warn');
     const imgs = composeImages.length ? composeImages : [null];
     const copies = copiesValue();
+    const cfg = currentCfg();
+    const expected = segmentCount(cfg);
+    const mismatch = expected && blocks.findIndex(lines => lines.length !== expected);
+    if (mismatch >= 0) return toast(`${cfgSecs(cfg)}s cần ${expected} dòng/cảnh trong mỗi kịch bản để ghép đủ thời lượng. Kịch bản ${mismatch + 1} đang có ${blocks[mismatch].length} dòng.`, 'warn');
     const total = blocks.length * imgs.length * copies;
     if (total > 30 && !confirm(`Sẽ xếp ${total} video vào hàng đợi, Muse làm lần lượt từng video (mỗi video tốn 1 lượt). Tiếp tục?`)) return;
 
-    const cfg = currentCfg();
     const newJobs = [];
     imgs.forEach((img, i) => blocks.forEach((lines, b) => {
       for (let c = 1; c <= copies; c++) {
@@ -321,7 +333,7 @@
   // Video 12/10: lệnh cũ ép "vừa khít, không khoảng lặng" → Muse kéo giãn/ngắt giọng cho đủ 10s. Đọc tự nhiên, thiếu thì để nhạc nền.
   const PACE = 'Đọc tốc độ tự nhiên như người thật nói chuyện (khoảng 4–5 chữ mỗi giây), không kéo giãn chữ, không ngắt nghỉ dài giữa câu; lời ngắn hơn cảnh thì phần còn lại để nhạc nền hoặc tiếng động nhẹ, không kéo dài giọng cho đủ thời lượng.';
   const voiceText = v => (v === SELF_VOICE ? 'Nhân vật tự nói' : v ? `Giọng ${v}` : 'Không lồng tiếng');
-  const cfgText = (cfg, n) => [`${n} cảnh`, cfg.duration === 'each' ? `từng cảnh ${SCENE_SECS}s${cfg.merge && n > 1 ? ', tự ghép' : ''}` : `${cfgSecs(cfg)}s gộp 1 lệnh`,
+  const cfgText = (cfg, n) => [`${n} cảnh`, durationText(cfg),
     cfg.ratio, voiceText(cfg.voice).toLowerCase(), cfg.host && `người dẫn ${cfg.host}`, charOf(cfg) && `dẫn: ${charOf(cfg).name}`, cfg.board && (cfg.board === 'review' ? 'storyboard, chờ duyệt' : 'storyboard'), cfg.music && 'nhạc nền ngẫu nhiên'].filter(Boolean).join(' · ');
   const stepText = j => [j.part, j.step].filter(Boolean).join(' · ');
 
@@ -423,7 +435,7 @@
     const details = [
       ['Cách làm', cfg.board === 'review' ? 'Storyboard, chờ duyệt' : cfg.board ? 'Storyboard → video' : 'Làm thẳng'],
       ['Tỉ lệ', cfg.ratio],
-      ['Thời lượng', cfg.duration === 'each' ? `Từng cảnh ${SCENE_SECS}s${cfg.merge && j.scenes.length > 1 ? ' · tự ghép' : ''}` : `${cfgSecs(cfg)}s · gộp 1 lệnh`],
+      ['Thời lượng', durationText(cfg)],
       ['Giọng đọc', voiceText(cfg.voice)],
       ['Số cảnh', j.scenes.length]
     ];
@@ -626,7 +638,9 @@
   // Làm 1 video từ đầu đến cuối. Trả true nếu xong, false nếu lỗi/dừng, 'review' nếu dừng chờ duyệt storyboard.
   async function runJob(job, alive) {
     const each = job.cfg.duration === 'each';
-    const groups = each ? job.scenes.map(s => [s]) : [job.scenes];
+    const split = splitDuration(job.cfg);
+    const videoCfg = !each && split ? { ...job.cfg, duration: `${partSecs(job.cfg)}s` } : job.cfg;
+    const groups = split ? job.scenes.map(s => [s]) : [job.scenes];
     const timeoutMin = each ? 10 : 10 + Math.ceil(cfgSecs(job.cfg) / 3);
     Object.assign(job, { status: 'running', error: '', since: Date.now(), step: 'Chuẩn bị', part: '' });
     renderQueue();
@@ -667,16 +681,17 @@
 
     for (let k = 0; k < groups.length; k++) {
       if (job.videos[k]) continue; // cảnh đã có video từ lần chạy trước
-      job.part = each && groups.length > 1 ? `Cảnh ${k + 1}/${groups.length}` : '';
+      job.part = split && groups.length > 1 ? `Cảnh ${k + 1}/${groups.length}` : '';
       job.taskPart = k;
       // Có storyboard: làm tiếp trong chat đã vẽ (cùng tài khoản), vẫn gắn lại ảnh storyboard; không vào được chat đó thì mở chat mới.
       const m = job.board?.length || 0;
+      const boardFiles = board && m ? (split ? job.board.slice(k, k + 1) : job.board) : [];
       const done = await runTask({
-        prompt: board && m ? boardVideoPrompt(groups[k], job.cfg, m, job.thread) : buildPrompt(groups[k], job.cfg, refs),
+        prompt: board && boardFiles.length ? boardVideoPrompt(groups[k], videoCfg, boardFiles.length, job.thread) : buildPrompt(groups[k], videoCfg, refs),
         timeoutMin,
-        thread: board && m ? job.thread : '', account: board && m ? job.threadAcc || '' : '',
+        thread: board && boardFiles.length ? job.thread : '', account: board && boardFiles.length ? job.threadAcc || '' : '',
         label: job.title + (job.part ? ` · ${job.part.toLowerCase()}` : ''),
-        images: board && m ? job.board.map(f => ({ imageLocalPath: f })) : taskImages(uniqueImgs(groups[k], refs)).concat(hostImgs)
+        images: board && boardFiles.length ? boardFiles.map(f => ({ imageLocalPath: f })) : taskImages(uniqueImgs(groups[k], refs)).concat(hostImgs)
       });
       if (!done) return false;
       if (done.status !== 'succeeded') return fail(done.error || 'Task không thành công. Xem tab Lịch sử task.');
