@@ -332,13 +332,14 @@ button.st-chip { border: none; cursor: pointer; }
 .compose-modes > div:not(.seg) { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .compose-modes .label { margin: 0; }
 .compose-main .textarea { min-height: 150px; resize: vertical; }
-.compose-foot { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
-.compose-foot .attach-row { flex: 1 1 420px; padding: 6px 10px; }
-.compose-foot #compose-summary { flex: 0 1 260px; margin: 0; }
-.compose-foot #btn-add-to-queue { margin-left: auto; }
+.compose-foot { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: stretch; }
+.compose-foot-main { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.compose-foot .attach-row { width: 100%; padding: 6px 10px; }
+.compose-foot #compose-summary { margin: 0; }
+.compose-foot #btn-add-to-queue { width: 100%; margin: 0; align-self: stretch; }
 .params-deck { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
 .params-deck .span-all { grid-column: 1 / -1; }
-@media (max-width: 1100px) { .compose-grid { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .compose-grid, .compose-foot { grid-template-columns: 1fr; } }
 
 .queue-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .filter-tabs { display: flex; gap: 4px; flex-wrap: wrap; }
