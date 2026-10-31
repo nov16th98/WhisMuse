@@ -338,6 +338,13 @@ button.st-chip { border: none; cursor: pointer; }
 .compose-foot .attach-row .grow { min-width: 0; display: flex; align-items: baseline; gap: 8px; }
 .compose-foot .attach-row .grow .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compose-foot .attach-row strong { white-space: nowrap; }
+.compose-foot .attach-row #compose-images {
+  flex: 0 1 auto; width: auto; max-width: 40%; min-width: 0;
+  flex-wrap: nowrap; overflow: hidden; padding-top: 0;
+}
+.compose-foot .attach-row #compose-images .thumb-wrap { width: 32px; height: 32px; }
+.compose-foot .attach-row #compose-images .queue-item-thumb { width: 32px; height: 32px; }
+.compose-foot .attach-row #compose-images .thumb-x { top: -3px; right: -3px; width: 16px; height: 16px; font-size: 9px; }
 .compose-foot #compose-summary { margin: 0; }
 .compose-foot #btn-add-to-queue { width: 100%; height: 40px; min-height: 40px; margin: 0; align-self: stretch; }
 .params-deck { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
