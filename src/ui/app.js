@@ -80,7 +80,6 @@
   syncTitlebar();
 
   // ---------- Nút chung trên thanh trên ----------
-  $('btn-open-finder').addEventListener('click', () => api?.openOutputFolder());
   $('btn-resume').addEventListener('click', async () => { await api?.resumeTasks(); toast('Đã cho chạy tiếp hàng đợi.', 'ok'); });
   $('btn-stop-all').addEventListener('click', async () => {
     if (!confirm('Huỷ mọi task đang chờ và đang chạy?')) return;

@@ -5,3 +5,4 @@ dist/
 .env
 orbita-browser/
 Muse_*.mp4
+*.zip

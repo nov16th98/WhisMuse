@@ -24,7 +24,6 @@
       <span id="top-blocked" class="st-chip" data-tone="warn" hidden><span class="st-dot"></span><span></span></span>
       <button id="btn-resume" class="btn-ghost btn-sm" title="Chạy tiếp các task đang chờ">Chạy tiếp</button>
       <button id="btn-stop-all" class="btn-ghost btn-sm" title="Huỷ mọi task đang chờ và đang chạy">Dừng tất cả</button>
-      <button id="btn-open-finder" class="btn-ghost btn-sm" title="Mở thư mục lưu">Thư mục</button>
       <button id="btn-theme" class="btn-ghost btn-sm" title="Đổi giao diện Sáng / Tối">🌙</button>
     </div>
   </header>
@@ -41,6 +40,7 @@
         <button class="nav-item" data-tab="tab-studio"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg></span>Studio<span class="counter-badge" id="badge-active" hidden>0</span></button>
         <button class="nav-item" data-tab="tab-assets"><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c.7-3.6 3.5-6 7-6s6.3 2.4 7 6"/><path d="M18 3l.7 1.6 1.6.7-1.6.7L18 7.6l-.7-1.6-1.6-.7 1.6-.7z"/></svg></span>Tư liệu</button>
         <button class="nav-item" data-tab="tab-script"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M8 5l2 4M13 5l2 4"/></svg></span>Kịch bản</button>
+        <button class="nav-item" data-tab="tab-skills"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 3l2.5 5.5L20 9.3l-4 4 1 5.7-5-2.8L7 19l1-5.7-4-4 5.5-.8z"/></svg></span>Skill</button>
         <button class="nav-item" data-tab="tab-library"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Thư viện</button>
         <button class="nav-item" data-tab="tab-accounts"><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.2-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 010 7M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/></svg></span>Tài khoản</button>
         <button class="nav-item" data-tab="tab-ladipage"><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span>LadiPage</button>
@@ -59,6 +59,13 @@
             <div class="seg" role="tablist">
               <button class="seg-btn" data-kind="image">Tạo ảnh</button>
               <button class="seg-btn active" data-kind="video">Tạo video</button>
+            </div>
+            <div id="st-presets" class="chips" hidden></div>
+            <div id="st-edit-wrap" hidden>
+              <span class="label">Chỉnh ảnh (chọn nhiều) · ảnh tham chiếu số 1 là ảnh gốc</span>
+              <div id="st-tools" class="chips"></div>
+              <select id="st-angle" class="select" hidden></select>
+              <div class="row"><button type="button" id="st-region-btn" class="btn-ghost btn-sm">Vẽ vùng cần sửa</button><button type="button" id="st-region-clear" class="btn-ghost btn-sm" hidden>Bỏ vùng</button></div>
             </div>
             <div>
               <div class="row-between"><label class="label" for="st-prompt">Prompt</label><span id="st-count" class="muted small"></span></div>
@@ -126,7 +133,7 @@
             </div>
             <div class="row-between">
               <label class="check"><input type="checkbox" id="sq-all"> <span id="sq-count">0 task</span></label>
-              <select id="sq-sort" class="select" style="width:auto">
+              <select id="sq-sort" class="select">
                 <option value="new">Mới nhất</option><option value="old">Cũ nhất</option><option value="status">Theo trạng thái</option>
               </select>
             </div>
@@ -157,12 +164,6 @@
 
       <!-- TƯ LIỆU: nhân vật, mẫu prompt, người mẫu cố định, ảnh luân phiên -->
       <section id="tab-assets" class="stage-view">
-        <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Tư liệu</h1>
-            <p class="stage-subtitle">Prompt có tên nhân vật (viết hoa đúng như tên, hoặc @tên) tự gắn ảnh · chọn làm người dẫn ở Kịch bản/LadiPage · người mẫu và ảnh luân phiên bật ở Studio</p>
-          </div>
-        </div>
         <div class="assets-grid">
           <div class="card stack">
             <div class="row-between"><h3>Nhân vật</h3><button type="button" class="btn-ghost btn-sm" id="as-char-add">+ Thêm nhân vật</button></div>
@@ -346,12 +347,6 @@
 
       <!-- LADIPAGE -->
       <section id="tab-ladipage" class="stage-view">
-        <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Từ LadiPage ra kịch bản video</h1>
-            <p class="stage-subtitle">Dán link landing page: lấy ảnh gốc, giá, chính sách và sinh 3 kịch bản phân cảnh cho Muse</p>
-          </div>
-        </div>
 
         <ol class="steps" id="ladi-steps">
           <li class="step active"><b>1</b>Dán link</li>
@@ -424,10 +419,7 @@
       <!-- TÀI KHOẢN: nhiều tài khoản Muse, mỗi tài khoản 1 Chrome riêng -->
       <section id="tab-accounts" class="stage-view">
         <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Tài khoản Muse</h1>
-            <p class="stage-subtitle">Mỗi tài khoản 1 trình duyệt riêng, chạy song song. Đăng nhập 1 lần, app nhớ phiên.</p>
-          </div>
+          <div></div>
           <div class="row">
             <button id="acc-cred-import" class="btn-ghost btn-sm" title="Nhập danh sách email|mã 2FA TOTP — app tự lấy mã trong hộp thư fviainboxes rồi đăng nhập Muse">Nhập tài khoản</button>
             <button id="acc-import" class="btn-ghost btn-sm" title="Nhập tài khoản + phiên đăng nhập + proxy từ file xuất ở máy khác">Nhập profile</button>
@@ -472,14 +464,11 @@
       </section>
 
       <!-- THƯ VIỆN: video + ảnh storyboard trong thư mục lưu -->
+      <section id="tab-skills" class="stage-view">
+        <div id="skill-list" class="card"></div>
+      </section>
+
       <section id="tab-library" class="stage-view">
-        <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Thư viện</h1>
-            <p class="stage-subtitle" id="lib-path">Ảnh và video Muse làm xong</p>
-          </div>
-          <button id="lib-open" class="btn-ghost btn-sm">Mở thư mục</button>
-        </div>
         <div class="queue-bar">
           <select id="lib-prj" class="select prj-select" title="Lọc theo dự án"></select>
           <div id="lib-filters" class="filter-tabs">
@@ -492,6 +481,7 @@
             <select id="lib-asset" class="select prj-select" title="Lưu ảnh đã chọn vào Tư liệu" disabled></select>
             <button id="lib-merge" class="btn-ghost btn-sm" disabled>Ghép video</button>
             <button id="lib-trash" class="btn-danger btn-sm" disabled>Xoá</button>
+          <button id="lib-open" class="btn-ghost btn-sm">Mở thư mục</button>
           </div>
         </div>
         <div id="library-grid" class="library-grid"></div>
@@ -499,16 +489,10 @@
 
       <!-- ĐĂNG FACEBOOK -->
       <section id="tab-fbpost" class="stage-view">
-        <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Đăng Facebook Reels</h1>
-            <p class="stage-subtitle">Đăng video lên Fanpage bằng Page Access Token (Graph API v20)</p>
-          </div>
-        </div>
 
         <div id="fb-page-banner" class="card row-between">
           <div class="row">
-            <img id="fb-banner-avatar" class="avatar" src="assets/icon48.png" alt="">
+            <img id="fb-banner-avatar" class="avatar" alt="" hidden>
             <div>
               <div id="fb-banner-name"><strong>Chưa kết nối Fanpage</strong></div>
               <div id="fb-banner-id" class="muted small">Vào Cài đặt để nhập token Fanpage</div>
@@ -605,12 +589,6 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
 
       <!-- CÀI ĐẶT -->
       <section id="tab-settings" class="stage-view">
-        <div class="stage-header">
-          <div>
-            <h1 class="stage-title">Cài đặt</h1>
-            <p class="stage-subtitle">Thư mục lưu, giới hạn thời gian, token Facebook</p>
-          </div>
-        </div>
 
         <div class="card">
           <div class="card-h"><div><h3>Chạy task</h3><p>Áp dụng cho task chạy sau khi lưu.</p></div></div>
@@ -696,6 +674,15 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
     </main>
   </div>
 
+  <dialog id="st-region" class="modal" style="width:min(720px, calc(100vw - 32px))">
+    <form method="dialog" class="stack">
+      <h3>Khoanh vùng cần sửa</h3>
+      <p class="muted small">Kéo chuột trên ảnh tham chiếu số 1 để vẽ khung. Vẽ lại để đổi vùng.</p>
+      <canvas id="st-region-cv" style="max-width:100%;cursor:crosshair;border-radius:8px"></canvas>
+      <div class="row"><button value="cancel" class="btn-ghost">Huỷ</button><button value="ok" class="btn">Dùng vùng này</button></div>
+    </form>
+  </dialog>
+
   <dialog id="prj-dlg" class="modal">
     <div class="stack">
       <h3>Dự án</h3>
@@ -719,10 +706,10 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
   <dialog id="acc-cred-dlg" class="modal">
     <div class="stack">
       <h3>Nhập tài khoản tự đăng nhập</h3>
-      <p class="muted small" style="margin:0">Mỗi dòng một tài khoản: <code>email|mã 2FA</code> (thêm <code>|tên</code> nếu muốn). Email lấy mã trong hộp thư fviainboxes.com; mã 2FA là khoá TOTP của ứng dụng xác thực.</p>
+      <p class="muted small" style="margin:0">Mỗi dòng một tài khoản: <code>email|mã 2FA</code> hoặc <code>email|link đọc mã</code> như <code>https://lay2fa.xyz/email</code> (thêm <code>|tên</code> nếu muốn). Có link thì app đọc mã đăng nhập ở link đó; không có thì lấy mã trong hộp thư fviainboxes.com và dùng khoá TOTP.</p>
       <textarea id="acc-cred-input" class="textarea" rows="6" spellcheck="false" autocomplete="off" placeholder="4666cluspromaxew6v@fviainboxes.com|V3PV73GFSMGY6THT" style="font-family:ui-monospace,Menlo,monospace;font-size:12px"></textarea>
       <div id="acc-cred-err" class="notice" hidden></div>
-      <p class="muted small" style="margin:0">Lần đăng nhập đầu, Meta có thể hỏi “Confirm you're human” — cửa sổ Orbita tự mở để bạn bấm xác nhận, sau đó app đăng nhập tiếp. Tài khoản đã có sẽ được cập nhật mã 2FA, không tạo trùng.</p>
+      <p class="muted small" style="margin:0">Lần đăng nhập đầu, Meta có thể hỏi "Confirm you're human" — cửa sổ Orbita tự mở để bạn bấm xác nhận, sau đó app đăng nhập tiếp. Tài khoản đã có sẽ được cập nhật mã 2FA, không tạo trùng.</p>
       <div class="row" style="justify-content:flex-end">
         <button type="button" class="btn-ghost" id="acc-cred-cancel">Huỷ</button>
         <button type="button" class="btn" id="acc-cred-ok">Nhập &amp; đăng nhập</button>
@@ -750,6 +737,7 @@ GET    /api/v1/tasks/:id/file      tải video mp4</pre>
   <script src="merge.js"></script>
   <script src="studio.js"></script>
   <script src="script.js"></script>
+  <script src="skills.js"></script>
   <script src="ladi.js"></script>
   <script src="fb.js"></script>
   <script src="accounts.js"></script>

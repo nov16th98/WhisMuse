@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const museApi = require('./muse-api');
 
 const RATIO_LABEL = { '9:16': '9:16 dọc', '16:9': '16:9 ngang', '1:1': '1:1 vuông', '4:3': '4:3 ngang', '3:4': '3:4 dọc' };
 const MAX_ATTACH = 8388608; // Muse giới hạn tổng ảnh gửi kèm 8MB
@@ -40,6 +41,14 @@ async function ensureLogin(page, { sleep = realSleep, now = Date.now, waitMs = 1
 // Trả đường dẫn file đã lưu; null nếu task bị huỷ giữa chừng; throw Error khi lỗi.
 async function runTask(task, { page, accountId = '', update, isLive, outputDir, loadImage, limits = { image: 5, video: 30 }, sleep = realSleep, now = Date.now, pollMs = 4000 }) {
   const what = task.kind === 'image' ? 'ảnh' : 'video';
+  if (museApi.enabled()) {
+    try {
+      const files = await museApi.run(task, { outputDir, loadImage, update, isLive, timeoutMin: Math.max(limits.video, task.timeoutMin || 0) });
+      if (files) return files;
+    } catch (e) {
+      update({ step: `API lỗi, chuyển browser: ${e.message}` });
+    }
+  }
   let sid = task.sessionId;
   let inThread = false;
 

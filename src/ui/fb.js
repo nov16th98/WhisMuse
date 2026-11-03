@@ -72,12 +72,12 @@
 
       if (bannerName) bannerName.textContent = name;
       if (bannerId) bannerId.textContent = 'Fanpage ID: ' + pageId + ' · sẵn sàng đăng';
-      if (bannerAvatar && avatar) bannerAvatar.src = avatar;
+      if (bannerAvatar) { bannerAvatar.hidden = !avatar; if (avatar) bannerAvatar.src = avatar; }
     } else {
       if (activeBanner) activeBanner.style.display = 'none';
       if (bannerName) bannerName.textContent = 'Chưa kết nối Fanpage';
       if (bannerId) bannerId.textContent = 'Vào Cài đặt để nhập token Fanpage';
-      if (bannerAvatar) bannerAvatar.src = 'assets/icon48.png';
+      if (bannerAvatar) bannerAvatar.hidden = true;
     }
   }
 

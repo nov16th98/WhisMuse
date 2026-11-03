@@ -341,6 +341,8 @@ function applyPrefs(profileDir, { id, name, fp }, geo, version) {
   const prefFile = path.join(profileDir, 'Default', 'Preferences');
   const prefs = readJson(prefFile) || {};
   prefs.gologin = g;
+  // Profile xuất từ máy khác mang theo proxy cũ (vd. relay 127.0.0.1:<cổng máy cũ>) → máy mới ERR_PROXY_CONNECTION_FAILED. Proxy luôn do cờ --proxy-server quyết định.
+  delete prefs.proxy;
   // Tắt bong bóng lưu mật khẩu của Chromium (che form đăng nhập/2FA)
   prefs.credentials_enable_service = false;
   prefs.credentials_enable_autosignin = false;

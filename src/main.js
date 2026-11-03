@@ -174,6 +174,7 @@ async function proxyFor(id) {
   for (;;) {
     const { proxy, auto } = pickProxy(acc, accountStore.list(), poolText(), deadProxies(), poolScheme());
     if (!proxy) return null;
+    if (!acc.proxy && auto !== acc.proxyAuto) accountStore.update(id, { proxyAuto: auto }); // lưu để tài khoản khác thấy proxy này đã có người dùng
     const h = await testProxy(proxy);
     if (h.ok) return chromeProxy(proxy); // socks5 có mật khẩu → Chrome dùng qua relay nội bộ
     if (acc.proxy) throw new Error(`Proxy ${proxy.host}:${proxy.port} của ${acc.name} không dùng được: ${h.error}`);
@@ -212,7 +213,12 @@ function setLoginStatus(id, patch) {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // Link đọc mã OTP của web khác — phải có đủ email + key mới dùng được
 function isOtpUrl(u) {
-  try { const x = new URL(String(u)); return Boolean(x.searchParams.get('email') && x.searchParams.get('key')); } catch { return false; }
+  try {
+    const x = new URL(String(u));
+    // lay2fa.xyz/<email>: email nằm ngay trong đường dẫn, không cần key
+    if (/(^|\.)lay2fa\.xyz$/i.test(x.hostname)) return EMAIL_RE.test(decodeURIComponent(x.pathname.replace(/^\//, '')));
+    return Boolean(x.searchParams.get('email') && x.searchParams.get('key'));
+  } catch { return false; }
 }
 // Tên profile có thể là "email", "email|mã 2FA" hoặc "email|https://otp.../read?email=&key="
 function nameCreds(name) {
@@ -593,6 +599,15 @@ function parseCredentialRows(text) {
       errors.push(`Dòng ${i + 1}: email không hợp lệ.`);
       return;
     }
+    // email|link đọc mã OTP (lay2fa.xyz/<email> hoặc link web OTP khác) thay cho khoá 2FA
+    if (/^https?:\/\//i.test(secretRaw || '')) {
+      if (!isOtpUrl(secretRaw)) {
+        errors.push(`Dòng ${i + 1}: link đọc mã không đúng (dạng https://lay2fa.xyz/<email>).`);
+        return;
+      }
+      rows.set(email, { email, otpUrl: secretRaw, totpSecret: '', name: String(nameRaw || '').trim() || email.split('@')[0] });
+      return;
+    }
     if (!isValidSecret(secretRaw)) {
       errors.push(`Dòng ${i + 1}: mã 2FA không hợp lệ (chỉ gồm A–Z và 2–7).`);
       return;
@@ -612,11 +627,11 @@ ipcMain.handle('accounts-import-credentials', (_event, text) => {
   for (const row of rows) {
     const existing = accountStore.list().find(a => emailOf(a) === row.email);
     if (existing) {
-      accountStore.update(existing.id, { email: row.email, totpSecret: row.totpSecret });
+      accountStore.update(existing.id, { email: row.email, totpSecret: row.totpSecret, ...(row.otpUrl ? { otpUrl: row.otpUrl } : {}) });
       updated.push(existing.id);
     } else {
       const acc = accountStore.add(row.name);
-      accountStore.update(acc.id, { email: row.email, totpSecret: row.totpSecret });
+      accountStore.update(acc.id, { email: row.email, totpSecret: row.totpSecret, ...(row.otpUrl ? { otpUrl: row.otpUrl } : {}) });
       added.push(acc.id);
     }
   }

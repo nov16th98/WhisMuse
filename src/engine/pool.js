@@ -6,6 +6,7 @@
 
 const { plan, pausedUntil } = require('./scheduler');
 const { runTask, failurePatch } = require('./muse-runner');
+const museApi = require('./muse-api');
 
 const realSleep = ms => new Promise(r => setTimeout(r, ms));
 // Nghỉ ngẫu nhiên 15–20s giữa 2 lần gửi trên cùng tài khoản: gửi dồn dập dễ bị Muse nghi là tool.
@@ -30,7 +31,7 @@ class Pool {
 
   // Trang vừa mở còn đang tải → login() báo chưa; dò thêm ~1 phút trước khi kết luận
   async checkLogin(accId, tries = 20) {
-    const page = this.pageFor(accId);
+    const page = museApi.enabled() ? null : this.pageFor(accId);
     for (let i = 0; i < tries; i++) {
       // Lần đầu được mở Chrome; sau đó người dùng đóng Chrome → thôi dò, KHÔNG mở lại (đóng rồi lại hiện Chrome khác)
       if (i && page.chrome?.running === false) break;
@@ -61,7 +62,7 @@ class Pool {
       if (task.status === 'queued') {
         // giữ chỗ trước khi dò đăng nhập: pump() chạy chồng không lấy lại task này
         this.tasks.update(id, { status: 'processing', accountId: accId, step: 'Kiểm tra đăng nhập', startedAt: this.now(), finishedAt: 0, attempts: task.attempts + 1, error: '', files: [], sessionId: '', held: false });
-        if (!(await this.checkLogin(accId))) {
+        if (!museApi.enabled() && !(await this.checkLogin(accId))) {
           if (isLive()) this.tasks.update(id, { status: 'queued', accountId: '', step: '', attempts: task.attempts - 1, error: `${this.accounts.get(accId)?.name || accId} chưa đăng nhập Muse` });
           return;
         }

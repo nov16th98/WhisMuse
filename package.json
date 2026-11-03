@@ -1,6 +1,6 @@
 {
   "name": "whismuse",
-  "version": "1.0.4",
+  "version": "1.0.7",
   "description": "WhisMuse - Muse Studio Pro",
   "main": "src/main.js",
   "scripts": {

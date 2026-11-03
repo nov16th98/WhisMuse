@@ -35,11 +35,11 @@
       const src = fileUrl(f.localPath);
       return `
       <div class="video-card${k >= 0 ? ' selected' : ''}" data-path="${escapeHtml(f.localPath)}">
-        <input type="checkbox" class="lib-check"${k >= 0 ? ' checked' : ''} title="Chọn">
         ${f.kind === 'video' ? `<video class="lib-media" src="${src}#t=0.1" preload="metadata" muted></video>` : `<img class="lib-media" src="${src}" alt="" loading="lazy">`}
         <div class="video-card-title" title="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</div>
         <div class="video-card-meta">${fmtTime(f.timestamp)}${f.size ? ` · ${mb(f.size)}` : ''}${k >= 0 && f.kind === 'video' ? ` · thứ tự ghép ${vids.indexOf(f.localPath) + 1}` : ''}</div>
         <div class="row">
+          <input type="checkbox" class="lib-check"${k >= 0 ? ' checked' : ''} title="Chọn">
           <button class="btn-ghost btn-sm" data-act="reveal">Mở</button>
           ${f.kind === 'video' ? '<button class="btn-ghost btn-sm" data-act="fb">Đăng FB Reels</button>' : ''}
         </div>
@@ -54,7 +54,6 @@
     for (const task of t?.tasks || []) for (const f of task.files) fileProject[f] = task.project || 'default';
     sel = sel.filter(p => files.some(f => f.localPath === p));
     render();
-    api.getSettings().then(s => { if (s?.outputDir) $('lib-path').textContent = s.outputDir; });
   }
 
   grid.addEventListener('click', e => {

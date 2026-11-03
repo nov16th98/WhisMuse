@@ -99,8 +99,24 @@ async function listOtpPage(url) {
   return [{ code, at: Date.parse(d.receivedAt) || Date.now() }];
 }
 
+// lay2fa.xyz/<email>: trang web bọc tinyhost; API công khai /api/tempmail/inbox/{domain}/{user}
+// → { emails: [{ subject: "Dùng mã 152950 để đăng nhập", date: '2026-11-03 03:18:12', ... }] }
+// date không kèm múi giờ nhưng là giờ UTC (khác tinyhost); arrived_at (ms) chính xác hơn nên ưu tiên.
+async function listLay2fa(url) {
+  let email;
+  try { email = decodeURIComponent(new URL(String(url)).pathname.replace(/^\//, '')); } catch { throw new Error('Link đọc mã OTP không hợp lệ.'); }
+  const { user, domain } = splitEmail(email);
+  const data = await requestJson(`https://lay2fa.xyz/api/tempmail/inbox/${encodeURIComponent(domain)}/${encodeURIComponent(user)}?page=1&limit=20`);
+  if (!Array.isArray(data?.emails)) throw new Error(data?.error ? `lay2fa báo: ${data.error}` : 'lay2fa trả dữ liệu không hợp lệ.');
+  return data.emails.map(m => ({
+    code: codeFromText(m.subject) || codeFromText(m.body),
+    at: Number(m.arrived_at) || Date.parse(`${String(m.date || '').replace(' ', 'T')}Z`) || 0,
+  }));
+}
+
 // Có link OTP riêng thì đọc ở đó; không thì theo domain: fviainboxes.com hoặc tinyhost.shop
 function listMessages(email, { otpUrl = '' } = {}) {
+  if (/^https?:\/\/([^/]+\.)?lay2fa\.xyz\//i.test(otpUrl)) return listLay2fa(otpUrl);
   if (otpUrl) return listOtpPage(otpUrl);
   const { domain } = splitEmail(email);
   return /(^|\.)fviainboxes\.com$/.test(domain) ? listFviainboxes(email) : listTinyhost(email);

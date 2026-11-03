@@ -89,7 +89,131 @@
     kind = b.dataset.kind;
     document.querySelectorAll('.studio-compose [data-kind]').forEach(x => x.classList.toggle('active', x === b));
     $('st-n-wrap').hidden = kind !== 'image';
+    $('st-presets').hidden = kind !== 'image';
+    $('st-edit-wrap').hidden = kind !== 'image';
   }));
+
+  // Chỉnh ảnh: chọn nhiều công cụ → ghép thành 1 khối lệnh ở đầu prompt (giữa 2 dấu mốc), phần bạn viết giữ nguyên.
+  // Ảnh tham chiếu số 1 = ảnh gốc, các ảnh sau dùng theo vai trò (quần áo, sản phẩm, nền).
+  const EDIT_START = '[EDIT PLAN]', EDIT_END = '[/EDIT PLAN]';
+  const EDIT_TOOLS = {
+    outfit: ['Thay trang phục', 'Replace clothing only using the wardrobe reference; fit naturally to the original body. Preserve the source face, identity, pose, hair, scene and lighting. Do not copy the reference face.'],
+    replace: ['Thay sản phẩm', 'Replace only the requested object with the product reference. Preserve its exact geometry, label, logo, material and color. Match perspective, scale, occlusion, contact shadows and reflections.'],
+    background: ['Thay phông nền', 'Replace only the background using the reference image or the scene described. Preserve the subject, identity, clothing, pose and silhouette. Match lighting and contact shadows; keep hair and object edges clean.'],
+    angles: ['Đổi góc chụp', ''],
+    detail: ['Chỉnh chi tiết', 'Change only the details or regions specified by the user. Preserve all other regions, identity, geometry, colors and materials.'],
+    enhance: ['Cải thiện độ nét', 'Reduce mild blur and noise conservatively without inventing detail or changing colors. No plastic skin, halos or over-sharpening.'],
+    remove: ['Xóa vật thể', 'Remove only the object described by the user; reconstruct the background naturally.'],
+    relight: ['Đổi ánh sáng', 'Adjust scene lighting as described, matching realistic shadows and reflections. Preserve the subject geometry.'],
+    color: ['Đổi màu', 'Change only the color of the region or object specified by the user. Preserve texture, labels and shape.'],
+    expand: ['Mở rộng khung', 'Extend the original canvas naturally to the selected ratio. Keep all original subjects intact without stretching.']
+  };
+  const ANGLES = [
+    ['Chính diện', 'front view, camera at eye level'], ['Góc 3/4', 'three-quarter view, 45-degree horizontal angle'],
+    ['Nghiêng trái', 'left profile view, 90-degree horizontal angle'], ['Nghiêng phải', 'right profile view, 90-degree horizontal angle'],
+    ['Mặt sau', 'rear view'], ['Từ trên xuống', 'high-angle view, camera tilted down 35 degrees'],
+    ['Từ dưới lên', 'low-angle view, camera tilted up 25 degrees'], ['Top-down', 'overhead top-down view, camera perpendicular to the subject']
+  ];
+  const editOn = new Set();
+  let region = null; // { x, y, w, h } chuẩn hoá 0..1 trên ảnh tham chiếu số 1
+  $('st-tools').innerHTML = Object.entries(EDIT_TOOLS).map(([k, v]) => `<button type="button" class="preset-chip" data-e="${k}">${escapeHtml(v[0])}</button>`).join('');
+  $('st-angle').innerHTML = ANGLES.map((a, i) => `<option value="${i}">${escapeHtml(a[0])}</option>`).join('');
+  $('st-angle').value = '1';
+  function applyEdit() {
+    const v = promptEl.value, s = v.indexOf(EDIT_START), e = v.indexOf(EDIT_END);
+    const mine = (s >= 0 && e >= s ? v.slice(0, s) + v.slice(e + EDIT_END.length) : v).trim();
+    $('st-angle').hidden = !editOn.has('angles');
+    $('st-tools').querySelectorAll('[data-e]').forEach(c => c.classList.toggle('active', editOn.has(c.dataset.e)));
+    $('st-region-clear').hidden = !region;
+    if (!editOn.size && !region) { promptEl.value = mine; updateCount(); return; }
+    const lines = [...editOn].map(k => k === 'angles' ? 'Camera: ' + ANGLES[$('st-angle').value][1] + '.' : EDIT_TOOLS[k][1]);
+    if (region) lines.push(`FOCUSED REGION (normalized, in the ORIGINAL full image): left ${(region.x * 100).toFixed(1)}%, top ${(region.y * 100).toFixed(1)}%, width ${(region.w * 100).toFixed(1)}%, height ${(region.h * 100).toFixed(1)}%. Apply the change only inside this region; the last attached image is a close-up of it. Output the FULL original image with the edit integrated, preserve everything outside, blend edges naturally.`);
+    const block = EDIT_START + '\nEdit image 1 as the original canvas. Apply ALL selected changes together in ONE finished image. Preserve the original facial identity, age and body proportions. Preserve every region and attribute not explicitly selected for change.\n'
+      + lines.join('\n') + '\nUse each additional image ONLY for its assigned role (clothing, product, background, angle). Never copy a reference face unless asked. Output one finished image, no collage.\n' + EDIT_END;
+    promptEl.value = block + '\n' + mine;
+    updateCount();
+  }
+  $('st-tools').addEventListener('click', e => {
+    const k = e.target.dataset.e;
+    if (!k) return;
+    editOn.has(k) ? editOn.delete(k) : editOn.add(k);
+    applyEdit();
+  });
+  $('st-angle').addEventListener('change', applyEdit);
+
+  // Vẽ vùng: khung chữ nhật trên ảnh số 1 → toạ độ ghi vào prompt + ảnh cắt cận cảnh gắn thêm làm tham chiếu (Muse không có mặt nạ pixel)
+  const cv = $('st-region-cv'), dlg = $('st-region');
+  let img = null, drag = null, box = null;
+  function paint() {
+    const g = cv.getContext('2d');
+    g.drawImage(img, 0, 0, cv.width, cv.height);
+    if (!box) return;
+    g.fillStyle = 'rgba(0,0,0,.45)';
+    g.fillRect(0, 0, cv.width, cv.height);
+    g.drawImage(img, box.x / cv.width * img.width, box.y / cv.height * img.height, box.w / cv.width * img.width, box.h / cv.height * img.height, box.x, box.y, box.w, box.h);
+    g.strokeStyle = '#3b82f6'; g.lineWidth = 2; g.strokeRect(box.x, box.y, box.w, box.h);
+  }
+  const pos = e => { const r = cv.getBoundingClientRect(); return { x: Math.min(Math.max((e.clientX - r.left) * cv.width / r.width, 0), cv.width), y: Math.min(Math.max((e.clientY - r.top) * cv.height / r.height, 0), cv.height) }; };
+  cv.addEventListener('mousedown', e => { drag = pos(e); box = null; });
+  cv.addEventListener('mousemove', e => {
+    if (!drag) return;
+    const p = pos(e);
+    box = { x: Math.min(drag.x, p.x), y: Math.min(drag.y, p.y), w: Math.abs(p.x - drag.x), h: Math.abs(p.y - drag.y) };
+    paint();
+  });
+  window.addEventListener('mouseup', () => { drag = null; });
+  $('st-region-btn').addEventListener('click', () => {
+    if (!refs.length) { toast('Thêm ảnh gốc làm ảnh tham chiếu số 1 trước.', 'warn'); return; }
+    img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, 640 / img.width);
+      cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      box = null; paint(); dlg.showModal();
+    };
+    img.src = refs[0].dataUrl;
+  });
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue !== 'ok' || !box || box.w < 8 || box.h < 8) return;
+    region = { x: box.x / cv.width, y: box.y / cv.height, w: box.w / cv.width, h: box.h / cv.height };
+    const c = document.createElement('canvas');
+    c.width = Math.round(region.w * img.width); c.height = Math.round(region.h * img.height);
+    c.getContext('2d').drawImage(img, region.x * img.width, region.y * img.height, c.width, c.height, 0, 0, c.width, c.height);
+    refs = refs.filter(r => r.name !== 'vung_sua.png');
+    addRefs([{ dataUrl: c.toDataURL('image/png'), name: 'vung_sua.png' }]);
+    applyEdit();
+  });
+  $('st-region-clear').addEventListener('click', () => {
+    region = null;
+    refs = refs.filter(r => r.name !== 'vung_sua.png');
+    renderRefs(); applyEdit();
+  });
+
+  // Kiểu ảnh: bấm chip → chèn câu mô tả kiểu lên đầu prompt, giữ phần bạn đã viết. Ảnh tham chiếu giữ nguyên sản phẩm/người.
+  const IMG_TAIL = ' No added text, watermark, extra products or distorted anatomy.';
+  const IMG_PRESETS = {
+    'Ảnh sản phẩm': 'Polished studio product photograph. Keep the uploaded product exactly: shape, proportions, colors, material, label. Clean soft lighting.',
+    'Chân dung': 'Natural editorial portrait. Keep the face, age and skin texture. Soft flattering light, clean composition.',
+    'Thời trang': 'Professional fashion editorial photo. Keep the person and garment design from the references. Refined pose, natural fabric texture.',
+    'Đời sống': 'Natural lifestyle photo in a believable everyday setting. Keep any supplied person or product accurate, realistic scale.',
+    'Ảnh quảng cáo': 'Striking advertising image. Keep the product design and brand details exactly. Art-directed light, clear focal point.',
+    'Đồ ăn': 'Appetizing professional food photograph. Keep the real ingredients and form, realistic texture, natural light.',
+    'Nội thất': 'Professional interior photograph. Keep supplied architecture and furniture, coherent perspective, realistic materials.',
+    'Cận cảnh': 'Crisp macro close-up showing authentic texture and material of the subject. Geometry and design unchanged.',
+    'Minh họa': 'Refined illustration of the supplied subject. Clear visual hierarchy, consistent artistic style.',
+    'Hình nền': 'Elegant atmospheric wallpaper with intentional negative space and a coherent palette.'
+  };
+  let lastPreset = '';
+  $('st-presets').innerHTML = Object.keys(IMG_PRESETS).map(k => `<button type="button" class="preset-chip" data-p="${escapeHtml(k)}">${escapeHtml(k)}</button>`).join('');
+  $('st-presets').addEventListener('click', e => {
+    const k = e.target.dataset.p;
+    if (!k) return;
+    const mine = (lastPreset && promptEl.value.startsWith(lastPreset)) ? promptEl.value.slice(lastPreset.length).trim() : promptEl.value.trim();
+    lastPreset = IMG_PRESETS[k] + IMG_TAIL;
+    promptEl.value = lastPreset + '\n' + mine;
+    $('st-presets').querySelectorAll('.preset-chip').forEach(c => c.classList.toggle('active', c === e.target));
+    promptEl.focus();
+    updateCount();
+  });
   document.querySelectorAll('#st-imgmode [data-mode]').forEach(b => b.addEventListener('click', () => {
     imgMode = b.dataset.mode;
     document.querySelectorAll('#st-imgmode [data-mode]').forEach(x => x.classList.toggle('active', x === b));
