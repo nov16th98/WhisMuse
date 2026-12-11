@@ -4,7 +4,7 @@
  */
 (function (root) {
   'use strict';
-  const MAX = 6;
+  const MAX = 10; // Muse nhận tối đa 10 tệp/lần; tổng payload inline ~16MB (chặn tiếp ở engine/muse-runner.js)
   const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
   // Khớp nguyên từ, có dấu tiếng Việt: viết đúng hoa thường như tên ("Mai" không khớp "ngày mai"), hoặc @tên (hoa thường tuỳ ý)

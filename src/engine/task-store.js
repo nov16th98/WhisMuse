@@ -58,16 +58,18 @@ class TaskStore extends EventEmitter {
     fs.mkdirSync(this.imgDir, { recursive: true });
     const saved = images.map((img, k) => {
       const data = img.imageBase64 || img.dataUrl || '';
-      const m = /^data:image\/(\w+);base64,(.*)$/s.exec(data);
+      const m = /^data:((?:image|video)\/[\w.+-]+);base64,(.*)$/s.exec(data);
       const local = img.imageLocalPath || '';
-      // Ảnh của task khác (Tạo lại / Sửa) hoặc của Tư liệu → chép riêng, vì xoá chỗ kia sẽ xoá ảnh
+      // Ảnh/video của task khác (Tạo lại / Sửa) hoặc của Tư liệu → chép riêng, vì xoá chỗ kia sẽ xoá ảnh.
+      // Tệp tham chiếu nằm ngoài app (vd video chọn từ ổ đĩa) → dùng nguyên đường dẫn, không nhân bản mỗi task.
       if (!m && (local.startsWith(this.imgDir) || local.includes(`${path.sep}studio-images${path.sep}`)) && fs.existsSync(local)) {
         const file = path.join(this.imgDir, `${id}_${k}${path.extname(local)}`);
         fs.copyFileSync(local, file);
         return { imageUrl: '', imageLocalPath: file };
       }
       if (!m) return { imageUrl: img.imageUrl || '', imageLocalPath: local };
-      const file = path.join(this.imgDir, `${id}_${k}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`);
+      const ext = { 'image/jpeg': 'jpg', 'video/quicktime': 'mov' }[m[1]] || (m[1].split('/')[1] || 'bin').replace(/[^\w]/g, '');
+      const file = path.join(this.imgDir, `${id}_${k}.${ext}`);
       fs.writeFileSync(file, Buffer.from(m[2], 'base64'));
       return { imageUrl: '', imageLocalPath: file };
     });

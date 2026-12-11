@@ -55,7 +55,7 @@ function pageMain(CHUNK) {
       const r = await c.sendMessage(text, atts, thread
         ? { targetRoute: { kind: 'thread', sessionId: thread }, waitForReadiness: true }
         : { createNewThread: true, waitForReadiness: true });
-      return { ok: Boolean(r?.ok), sessionId: r?.sessionId || (r?.ok ? thread : ''), reason: r?.reason || r?.error || '' };
+      return { ok: Boolean(r?.ok), sessionId: r?.sessionId || (r?.ok ? thread : ''), reason: r?.reason || '', error: r?.error || '' };
     },
     async status(sid) {
       const { sessions = [] } = await rt().sendRequest('sessions.list', {});
@@ -156,11 +156,16 @@ class MusePage {
   login() { return this.call('login'); }
   // Không thấy client chat → về trang chủ Muse rồi gửi lại 1 lần (trang lạ/kẹt sau khi người dùng bấm lung tung)
   // thread = sessionId chat cũ: gửi tiếp vào chat đó (không tạo chat mới, không chuyển trang)
-  async send(text, atts, thread = '') {
-    const r = await this.call('send', text, atts, thread);
-    if (!/^not_ready/.test(r?.reason || '')) return r;
-    await this.chrome.cmd('Page.navigate', { url: this.chrome.url }, this.chrome.sessionId);
-    return this.call('send', text, atts, thread);
+  // Gộp reason + error của client Muse: send_failed trần dễ gây hiểu nhầm là lỗi mạng.
+  send(text, atts, thread = '') {
+    return this.call('send', text, atts, thread).then(async r => {
+      if (/^not_ready/.test(r?.reason || '')) {
+        await this.chrome.cmd('Page.navigate', { url: this.chrome.url }, this.chrome.sessionId);
+        r = await this.call('send', text, atts, thread);
+      }
+      if (!r || r.ok) return r;
+      return { ...r, reason: [r.reason, r.error].filter(Boolean).join(' — ') || 'không rõ lý do' };
+    });
   }
   status(sid) { return this.call('status', sid); }
   async result(sid) { return parseResult(await this.call('result', sid)); }

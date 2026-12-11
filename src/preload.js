@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 // Giao diện theo máy (thanh tiêu đề Mac/Windows) và theo bản (khách: ẩn tab API)
 const edition = (process.argv.find(a => a.startsWith('--mss-edition=')) || '').split('=')[1] || 'pro';
@@ -24,7 +24,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   publishFbReels: (payload) => ipcRenderer.invoke('publish-fb-reels', payload),
   logoutMuse: () => ipcRenderer.invoke('logout-muse'),
   selectVideoFile: () => ipcRenderer.invoke('select-video-file'),
-  selectImageFile: (multi) => ipcRenderer.invoke('select-image-file', multi),
+  selectImageFile: (multi, opts) => ipcRenderer.invoke('select-image-file', multi, opts || {}),
+  // Đường dẫn thật của file kéo-thả (Electron bỏ File.path từ bản 32)
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
   selectFolder: () => ipcRenderer.invoke('select-folder'),
   queueLoad: () => ipcRenderer.invoke('queue-load'),
   queueSave: (data) => ipcRenderer.invoke('queue-save', data),

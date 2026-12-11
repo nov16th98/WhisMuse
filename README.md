@@ -26,6 +26,8 @@ WhisMuse/
 npm start                 # = node node_modules/electron/cli.js .
 ```
 
+Mở không hiện cửa sổ cmd: double-click `WhisMuse.vbs` (gọi `start.bat` ẩn).
+
 ## Build Windows portable
 
 ```bash

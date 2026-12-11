@@ -6,11 +6,11 @@
   'use strict';
   const { api, $, escapeHtml, fileUrl, mmss, fmtTime, chip, toast, remember } = window.App;
 
-  const MAX_REFS = 6;
+  const MAX_REFS = 10;
   const FINISHED = ['succeeded', 'failed', 'cancelled'];
   let kind = 'video';
   let imgMode = 'shared';
-  let refs = []; // [{ dataUrl, name }]
+  let refs = []; // [{ src, name, isVideo }] — src là data URL (ảnh) hoặc đường dẫn (video)
   let tasks = [];
   let accNames = {};
   let sort = 'new';
@@ -163,14 +163,15 @@
   });
   window.addEventListener('mouseup', () => { drag = null; });
   $('st-region-btn').addEventListener('click', () => {
-    if (!refs.length) { toast('Thêm ảnh gốc làm ảnh tham chiếu số 1 trước.', 'warn'); return; }
+    const firstImg = refs.find(r => !r.isVideo);
+    if (!firstImg) { toast('Thêm ảnh gốc làm ảnh tham chiếu số 1 trước.', 'warn'); return; }
     img = new Image();
     img.onload = () => {
       const s = Math.min(1, 640 / img.width);
       cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
       box = null; paint(); dlg.showModal();
     };
-    img.src = refs[0].dataUrl;
+    img.src = refUrl(firstImg);
   });
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'ok' || !box || box.w < 8 || box.h < 8) return;
@@ -220,30 +221,56 @@
   }));
 
   function renderRefs() {
-    $('st-refs').innerHTML = refs.map((r, i) => `<div class="thumb-wrap" title="${escapeHtml(r.name)}">
-        <img src="${r.dataUrl}" class="queue-item-thumb" alt=""><button type="button" class="thumb-x" data-i="${i}" aria-label="Bỏ ảnh">✕</button></div>`).join('')
-      + (refs.length < MAX_REFS ? '<button type="button" class="thumb-add" id="st-ref-add">+ Ảnh</button>' : '');
+    $('st-refs').innerHTML = refs.map((r, i) => {
+      const media = r.isVideo
+        ? `<video src="${escapeHtml(refUrl(r))}" class="queue-item-thumb" muted loop autoplay playsinline preload="metadata"></video>`
+        : `<img src="${escapeHtml(refUrl(r))}" class="queue-item-thumb" alt="">`;
+      return `<div class="thumb-wrap" title="${escapeHtml(r.name)}${r.isVideo ? ' · video tham chiếu' : ''}">${media}<button type="button" class="thumb-x" data-i="${i}" aria-label="Bỏ tệp">✕</button></div>`;
+    }).join('')
+      + (refs.length < MAX_REFS ? '<button type="button" class="thumb-add" id="st-ref-add">+ Tệp</button>' : '');
   }
+  const refSrc = r => r.src || r.dataUrl || '';
+  const refUrl = r => { const s = refSrc(r); return /^(data:|https?:|file:)/i.test(s) ? s : fileUrl(s); };
   function addRefs(list) {
     const room = MAX_REFS - refs.length;
-    if (list.length > room) toast(`Tối đa ${MAX_REFS} ảnh tham chiếu.`, 'warn');
-    refs = refs.concat(list.slice(0, Math.max(room, 0)));
+    if (list.length > room) toast(`Tối đa ${MAX_REFS} tệp tham chiếu.`, 'warn');
+    const clean = list.slice(0, Math.max(room, 0)).map(x => ({
+      src: x.src || x.dataUrl || x.path || '',
+      name: x.name || 'tệp',
+      isVideo: x.isVideo !== undefined ? Boolean(x.isVideo) : /^video\//.test(x.mimeType || ''),
+    })).filter(x => x.src);
+    refs = refs.concat(clean);
     renderRefs();
   }
   $('st-refs').addEventListener('click', async e => {
     if (e.target.dataset.i) { refs.splice(+e.target.dataset.i, 1); renderRefs(); return; }
     if (e.target.id !== 'st-ref-add' || !api) return;
-    const files = await api.selectImageFile(true);
-    addRefs((files || []).map(f => ({ dataUrl: f.dataUrl, name: f.filename })));
+    const files = await api.selectImageFile(true, { video: true });
+    addRefs((files || []).map(f => ({ src: f.isVideo ? f.filePath : f.dataUrl, name: f.filename, isVideo: Boolean(f.isVideo) })));
   });
-  // Kéo thả ảnh vào khung soạn
+  // Kéo thả ảnh/GIF/video vào khung soạn
   const compose = document.querySelector('.studio-compose');
   compose.addEventListener('dragover', e => e.preventDefault());
   compose.addEventListener('drop', async e => {
     e.preventDefault();
-    const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/'));
-    const read = f => new Promise(r => { const fr = new FileReader(); fr.onload = () => r({ dataUrl: fr.result, name: f.name }); fr.readAsDataURL(f); });
-    addRefs(await Promise.all(files.map(read)));
+    const files = [...e.dataTransfer.files].filter(f => f.type.startsWith('image/') || /^video\/(mp4|webm|quicktime)$/i.test(f.type));
+    if (!files.length) return toast('Chỉ nhận ảnh, GIF hoặc video MP4/WebM/MOV.', 'warn');
+    const out = [];
+    for (const f of files) {
+      if (f.type.startsWith('video/')) {
+        const p = api.pathForFile ? api.pathForFile(f) : '';
+        if (!p) { toast('Không lấy được đường dẫn video — dùng nút "+ Tệp" để chọn.', 'warn'); continue; }
+        if (f.size > 16 * 1048576) { toast(`${f.name} ${(f.size / 1048576).toFixed(1)}MB vượt 16MB mỗi lệnh gửi — cắt ngắn hoặc nén lại.`, 'warn'); continue; }
+        out.push({ src: p, name: f.name, isVideo: true });
+        continue;
+      }
+      out.push(await new Promise(resolve => {
+        const fr = new FileReader();
+        fr.onload = () => resolve({ src: fr.result, name: f.name, isVideo: false });
+        fr.readAsDataURL(f);
+      }));
+    }
+    addRefs(out);
   });
 
   async function submit(held) {
@@ -255,7 +282,7 @@
     let count = 0, cut = 0, rotateIdx = st.rotate.idx;
     for (const [i, prompt] of list.entries()) {
       for (let k = 0; k < n; k++) {
-        const r = window.Compose.imagesFor({ prompt, index: i, characters: st.characters, model: st.model, rotate: { ...st.rotate, idx: rotateIdx }, refs: refs.map(x => x.dataUrl), mode: imgMode });
+        const r = window.Compose.imagesFor({ prompt, index: i, characters: st.characters, model: st.model, rotate: { ...st.rotate, idx: rotateIdx }, refs: refs.map(refSrc), mode: imgMode });
         rotateIdx = r.rotateIdx;
         cut = Math.max(cut, r.cut);
         const images = r.images.map(src => src.startsWith('data:') ? { imageBase64: src } : { imageLocalPath: src });
@@ -282,8 +309,9 @@
     return chip('muted', 'Đã huỷ');
   }
   const isImg = p => /\.(png|jpe?g|webp|gif)$/i.test(p);
+  const isVid = p => /\.(mp4|m4v|webm|mov)$/i.test(p);
   function thumb(t) {
-    const src = t.files.find(isImg) || t.images.find(i => i.imageLocalPath)?.imageLocalPath;
+    const src = t.files.find(isImg) || t.images.find(i => i.imageLocalPath && isImg(i.imageLocalPath))?.imageLocalPath;
     if (src) return `<img class="sq-thumb" src="${escapeHtml(fileUrl(src))}" alt="">`;
     return `<div class="sq-thumb">${t.kind === 'image' ? '🖼' : '🎬'}</div>`;
   }
@@ -389,7 +417,12 @@
       ? t.files.map(f => isImg(f) ? `<img class="preview-media" src="${escapeHtml(fileUrl(f))}" alt="">` : `<video class="preview-media" src="${escapeHtml(fileUrl(f))}" controls preload="metadata"></video>`).join('')
       : `<div class="preview-empty">${t.status === 'processing' ? `<span class="job-step" id="sd-step">${escapeHtml(t.step || 'Đang chạy')}</span>` : t.status === 'queued' ? 'Đang chờ tới lượt.' : 'Chưa có kết quả.'}</div>`;
     const refsHtml = t.images.filter(i => i.imageLocalPath || i.imageUrl)
-      .map(i => `<img class="queue-item-thumb" src="${escapeHtml(i.imageLocalPath ? fileUrl(i.imageLocalPath) : i.imageUrl)}" alt="">`).join('');
+      .map(i => {
+        const src = i.imageLocalPath ? fileUrl(i.imageLocalPath) : i.imageUrl;
+        return isVid(i.imageLocalPath)
+          ? `<video class="queue-item-thumb" src="${escapeHtml(src)}" muted loop preload="metadata"></video>`
+          : `<img class="queue-item-thumb" src="${escapeHtml(src)}" alt="">`;
+      }).join('');
     $('sd').innerHTML = `${media}
       <div class="row-between">${statusChip(t)}<span class="muted small">${meta(t)}</span></div>
       ${t.error ? `<div class="queue-err">${escapeHtml(t.error)}</div>` : ''}

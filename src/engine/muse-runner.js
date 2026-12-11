@@ -8,12 +8,30 @@ const path = require('path');
 const museApi = require('./muse-api');
 
 const RATIO_LABEL = { '9:16': '9:16 dọc', '16:9': '16:9 ngang', '1:1': '1:1 vuông', '4:3': '4:3 ngang', '3:4': '3:4 dọc' };
-const MAX_ATTACH = 8388608; // Muse giới hạn tổng ảnh gửi kèm 8MB
+// Giới hạn thật của Muse (config upload của client): 40MB/tệp, 10 tệp/lần, video ≤120s.
+// Send inline còn bị chặn tổng payload ~16MB/request (client trả send_failed nếu vượt) → chặn trước với lỗi rõ ràng.
+const MUSE_MAX_FILE = 41943040; // 0x2800000
+const MUSE_MAX_FILES = 10;
+const MUSE_MAX_INLINE = 0xffd100; // tổng byte + 3×tên tệp + 3×count + 65536, đúng công thức client Muse
 const MAX_POLL_ERRORS = 5; // dò lỗi liên tiếp quá chừng này (~20s) thì bỏ cuộc
-const EXT = { 'video/mp4': 'mp4', 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg' };
+const EXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov', 'image/webp': 'webp', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/heic': 'heic', 'image/heif': 'heif' };
 const realSleep = ms => new Promise(r => setTimeout(r, ms));
 // Lỗi do Muse trả lời (không ra file / quá giờ) — khác lỗi đường truyền: thử lại bằng chat mới mới có ích
 const museError = msg => Object.assign(new Error(msg), { museResult: true });
+const mb = n => `${(n / 1048576).toFixed(1)}MB`;
+
+// Chặn trước khi gửi: quá số tệp / quá 40MB mỗi tệp / vượt payload inline ~16MB của Muse.
+// Tên tệp dài 3 byte mỗi ký tự vì client Muse cộng 3×độ dài tên (UTF-8) vào tổng.
+function assertAttachments(atts) {
+  if (atts.length > MUSE_MAX_FILES) throw new Error(`Gửi kèm ${atts.length} tệp — Muse chỉ nhận ${MUSE_MAX_FILES} tệp mỗi lệnh. Bớt tệp rồi thử lại.`);
+  let total = 3 * atts.length + 65536;
+  for (const a of atts) {
+    const bytes = Buffer.byteLength(a.dataBase64, 'base64');
+    total += bytes + 3 * Buffer.byteLength(a.filename);
+    if (bytes > MUSE_MAX_FILE) throw new Error(`Tệp "${a.filename}" ${mb(bytes)} vượt 40MB/tệp của Muse. Nén nhỏ hơn hoặc cắt video ngắn lại.`);
+  }
+  if (total > MUSE_MAX_INLINE) throw new Error(`Tổng tệp gửi kèm ~${mb(total)} vượt ~16MB mỗi lệnh của Muse. Bớt tệp, nén ảnh/GIF hoặc cắt video ngắn lại (Muse nhận ≤10 tệp, 40MB/tệp, video ≤120s).`);
+}
 
 function buildMessage({ kind, ratio, prompt }) {
   const head = (kind === 'image' ? 'Tạo ảnh' : 'Tạo video') + (RATIO_LABEL[ratio] ? ` · tỷ lệ ${RATIO_LABEL[ratio]}` : '');
@@ -56,9 +74,13 @@ async function runTask(task, { page, accountId = '', update, isLive, outputDir, 
     const atts = [];
     for (const [k, img] of task.images.entries()) {
       const { mimeType, dataBase64 } = await loadImage(img);
-      atts.push({ filename: `anh_${k + 1}.${EXT[mimeType] || mimeType.split('/')[1]}`, mimeType, dataBase64, category: 'image' });
+      const ext = EXT[mimeType] || mimeType.split('/')[1] || 'bin';
+      atts.push({
+        filename: `anh_${k + 1}.${ext}`, mimeType, dataBase64,
+        category: mimeType.startsWith('video/') ? 'video' : 'image',
+      });
     }
-    if (atts.reduce((n, a) => n + Buffer.byteLength(a.dataBase64, 'base64'), 0) > MAX_ATTACH) throw new Error('Ảnh gửi kèm quá 8MB (giới hạn của Muse). Bớt ảnh hoặc dùng ảnh nhỏ hơn.');
+    assertAttachments(atts);
     update({ step: 'Gửi lệnh' });
     // Có chat cũ (vd. chat vừa vẽ storyboard) trên đúng tài khoản → gửi tiếp vào đó; không được thì mở chat mới.
     // Vẫn gắn ảnh: chat cũ có lạc sang chat khác thì Muse vẫn đủ ảnh.
@@ -68,7 +90,14 @@ async function runTask(task, { page, accountId = '', update, isLive, outputDir, 
     // Không vào được chat storyboard → ghi lý do lại (xem ở task) rồi mở chat mới
     if (thread && !inThread) update({ threadError: `Không gửi được vào chat storyboard (${sent?.reason || 'không rõ lý do'}), làm ở chat mới` });
     if (!inThread) sent = await page.send(buildMessage(task), atts);
-    if (!sent?.ok || !sent.sessionId) throw new Error(`Muse không nhận lệnh: ${sent?.reason || 'không rõ lý do'}`);
+    if (!sent?.ok || !sent.sessionId) {
+      const reason = sent?.reason || 'không rõ lý do';
+      // send_failed trần không nói gì: client Muse gộp cả refusal (kiểm duyệt) lẫn inline_too_large vào đó
+      const hint = /^send_failed\b/.test(reason)
+        ? ' — Muse từ chối cả lệnh lẫn tệp: thường do tổng tệp >16MB, video >120s, hoặc prompt bị kiểm duyệt'
+        : '';
+      throw new Error(`Muse không nhận lệnh: ${reason}${hint}`);
+    }
     sid = sent.sessionId;
     update({ sessionId: sid, step: 'Muse đang làm' });
   }
@@ -128,4 +157,4 @@ function failurePatch(task, e, now = Date.now(), maxAttempts = 2) {
   return { status: 'queued', sessionId: '', error: `Lỗi lần ${task.attempts}, đang thử lại: ${e.message}` };
 }
 
-module.exports = { buildMessage, ensureLogin, runTask, failurePatch, RATIO_LABEL };
+module.exports = { buildMessage, ensureLogin, runTask, failurePatch, assertAttachments, RATIO_LABEL, MUSE_MAX_FILE, MUSE_MAX_FILES, MUSE_MAX_INLINE };

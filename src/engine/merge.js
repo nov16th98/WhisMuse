@@ -28,7 +28,7 @@ function progressPct(chunk, total) {
 
 const duration = (ffprobe, file) => new Promise(r => {
   if (!ffprobe) return r(0);
-  execFile(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], (err, out) => r(err ? 0 : parseDuration(out)));
+  execFile(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true }, (err, out) => r(err ? 0 : parseDuration(out)));
 });
 
 // ponytail: -c copy cần các cảnh cùng codec/độ phân giải (cùng tỉ lệ khung trên Muse là đủ); khác thì phải re-encode.
@@ -38,7 +38,7 @@ async function merge({ ffmpeg, ffprobe, files, out, tmpDir, onProgress = () => {
   const listFile = path.join(tmpDir, `muse_concat_${Date.now()}.txt`);
   fs.writeFileSync(listFile, concatList(files));
   return new Promise(resolve => {
-    const p = spawn(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-progress', 'pipe:1', '-nostats', out]);
+    const p = spawn(ffmpeg, ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-progress', 'pipe:1', '-nostats', out], { windowsHide: true });
     let err = '';
     p.stdout.on('data', d => { const pct = progressPct(d, total); if (pct !== null) onProgress(pct); });
     p.stderr.on('data', d => { err = (err + d).slice(-2000); });
@@ -67,13 +67,13 @@ function musicArgs({ video, music, out, secs, hasAudio }) {
 }
 
 const hasAudioStream = (ffprobe, file) => new Promise(r =>
-  execFile(ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], (err, out) => r(!err && out.trim() !== '')));
+  execFile(ffprobe, ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index', '-of', 'csv=p=0', file], { windowsHide: true }, (err, out) => r(!err && out.trim() !== '')));
 
 async function addMusic({ ffmpeg, ffprobe, video, music, out }) {
   const secs = await duration(ffprobe, video);
   if (!secs) return { success: false, error: 'Không đọc được thời lượng video' };
   const args = musicArgs({ video, music, out, secs, hasAudio: await hasAudioStream(ffprobe, video) });
-  return new Promise(resolve => execFile(ffmpeg, args, { maxBuffer: 1 << 24 }, err =>
+  return new Promise(resolve => execFile(ffmpeg, args, { maxBuffer: 1 << 24, windowsHide: true }, err =>
     resolve(err ? { success: false, error: String(err.message).trim().split('\n').slice(-2).join(' ') } : { success: true, path: out, music })));
 }
 

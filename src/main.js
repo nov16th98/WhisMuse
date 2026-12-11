@@ -4,6 +4,7 @@
  */
 
 const { app, BrowserWindow, ipcMain, shell, dialog, powerSaveBlocker } = require('electron');
+const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const https = require('https');
@@ -409,16 +410,42 @@ function handleVideoFinished(localPath, originalUrl) {
 // DÂY CHUYỀN TASK: Pool chạy song song trên các tài khoản (engine/pool.js)
 // =========================================================================
 
-// Ảnh gửi kèm → {mimeType, dataBase64}. Ảnh hỏng → lỗi, không lặng lẽ gửi prompt chỉ có chữ.
+// Tệp gửi kèm → {mimeType, dataBase64}. Ảnh/video hỏng → lỗi, không lặng lẽ gửi prompt chỉ có chữ.
+// MIME theo đuôi tệp: Muse nhận ảnh JPG/PNG/WebP/GIF/BMP/HEIC và video MP4/WebM/MOV.
+const MEDIA_MIME = {
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+  '.gif': 'image/gif', '.bmp': 'image/bmp', '.heic': 'image/heic', '.heif': 'image/heif',
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+};
+const IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic', 'heif'];
+const VIDEO_EXT = ['mp4', 'm4v', 'webm', 'mov'];
+const MUSE_VIDEO_MAX_SECS = 120; // giới hạn video tham chiếu của Muse
+
+// Thời lượng thật của video bằng ffprobe; không có ffprobe/không đọc được → 0 (để Muse tự quyết)
+function mediaSeconds(ffprobe, file) {
+  return new Promise(resolve => {
+    if (!ffprobe) return resolve(0);
+    execFile(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true }, (err, out) => {
+      const n = parseFloat(String(out || '').trim());
+      resolve(err || !Number.isFinite(n) ? 0 : n);
+    });
+  });
+}
+
 async function loadImage(img) {
-  const src = img.imageLocalPath || img.imageUrl || '(ảnh)';
+  const src = img.imageLocalPath || img.imageUrl || '(tệp)';
   if (img.imageLocalPath && fs.existsSync(img.imageLocalPath)) {
     const ext = path.extname(img.imageLocalPath).toLowerCase();
-    const mimeType = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    const mimeType = MEDIA_MIME[ext];
+    if (!mimeType) throw new Error(`Không nhận tệp ${ext || '(không rõ loại)'} — chỉ nhận ảnh JPG/PNG/WebP/GIF/BMP/HEIC và video MP4/WebM/MOV.`);
+    if (mimeType.startsWith('video/')) {
+      const secs = await mediaSeconds(bin('ffprobe'), img.imageLocalPath);
+      if (secs > MUSE_VIDEO_MAX_SECS) throw new Error(`Video tham chiếu "${path.basename(img.imageLocalPath)}" dài ${Math.round(secs)}s — Muse chỉ nhận video ≤${MUSE_VIDEO_MAX_SECS}s. Cắt ngắn rồi thử lại.`);
+    }
     return { mimeType, dataBase64: fs.readFileSync(img.imageLocalPath).toString('base64') };
   }
-  const m = img.imageUrl && /^data:([^;]+);base64,(.*)$/s.exec((await fetchImageAsDataUrl(img.imageUrl)) || '');
-  if (!m) throw new Error('Không tải được ảnh: ' + src);
+  const m = img.imageUrl && /^data:((?:image|video)\/[\w.+-]+);base64,(.*)$/s.exec((await fetchImageAsDataUrl(img.imageUrl)) || '');
+  if (!m) throw new Error('Không tải được tệp tham chiếu: ' + src);
   return { mimeType: m[1], dataBase64: m[2] };
 }
 
@@ -890,20 +917,31 @@ ipcMain.handle('queue-save', (_event, data) => {
   return true;
 });
 
-// multi = true: chọn nhiều ảnh 1 lần, trả về mảng
-ipcMain.handle('select-image-file', async (_event, multi = false) => {
+// multi = true: chọn nhiều tệp 1 lần, trả về mảng.
+// opts.video = true: cho chọn cả video tham chiếu (MP4/WebM/MOV); video trả đường dẫn, không nhồi base64 qua IPC.
+ipcMain.handle('select-image-file', async (_event, multi = false, opts = {}) => {
+  const allowVideo = opts?.video === true;
+  const exts = allowVideo ? [...IMAGE_EXT, ...VIDEO_EXT] : IMAGE_EXT;
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Chọn ảnh sản phẩm (từ máy tính hoặc AirDrop điện thoại)',
+    title: allowVideo ? 'Chọn ảnh/GIF/video tham chiếu (video ≤120s, tổng tệp ≤16MB mỗi lệnh gửi)' : 'Chọn ảnh sản phẩm (từ máy tính hoặc AirDrop điện thoại)',
     filters: [
-      { name: 'Image Files (*.jpg, *.png, *.webp, *.jpeg, *.heic)', extensions: ['jpg', 'png', 'webp', 'jpeg', 'heic', 'bmp'] }
+      { name: allowVideo ? 'Ảnh & video' : 'Image Files', extensions: exts },
+      { name: 'Ảnh', extensions: IMAGE_EXT },
+      ...(allowVideo ? [{ name: 'Video', extensions: VIDEO_EXT }] : []),
     ],
     properties: multi ? ['openFile', 'multiSelections'] : ['openFile']
   });
   if (result.canceled || !result.filePaths?.length) return multi ? [] : null;
   const files = result.filePaths.map(filePath => {
-    const ext = path.extname(filePath).toLowerCase().replace('.', '');
-    const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-    return { filePath, filename: path.basename(filePath), dataUrl: `data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}` };
+    const ext = path.extname(filePath).toLowerCase();
+    const mimeType = MEDIA_MIME[ext] || 'image/jpeg';
+    const isVideo = mimeType.startsWith('video/');
+    let size = 0;
+    try { size = fs.statSync(filePath).size; } catch {}
+    return {
+      filePath, filename: path.basename(filePath), mimeType, isVideo, size,
+      dataUrl: isVideo ? '' : `data:${mimeType};base64,${fs.readFileSync(filePath).toString('base64')}`
+    };
   });
   return multi ? files : files[0];
 });
